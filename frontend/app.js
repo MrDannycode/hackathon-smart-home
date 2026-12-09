@@ -10,6 +10,8 @@ function smartHomeApp() {
     toastMessage: "",
     toastTimer: null,
     lightboxSnapshot: null,
+    snapBusy: false,
+    simBusy: false,
 
     // Auth & Connection state
     authChecked: false,
@@ -49,14 +51,22 @@ function smartHomeApp() {
     deviceMeta: [
       { id: "living_light", label: "Living Light", zone: "Main Room", icon: "bulb" },
       { id: "hallway_light", label: "Hallway Light", zone: "Entryway", icon: "lamp" },
-      { id: "fan_relay", label: "Ventilation Fan", zone: "Climate", icon: "fan" },
-      { id: "door_lock", label: "Front Door Lock", zone: "Security", icon: "lock" },
+      { id: "fan_relay", label: "Vent Fan", zone: "Climate", icon: "fan" },
+      { id: "door_lock", label: "Front Door", zone: "Main Lock", icon: "lock" },
     ],
 
     async init() {
       this.updateClock();
       setInterval(() => this.updateClock(), 1000);
       await this.checkAuthAndConnect();
+    },
+
+    switchTab(tab) {
+      if (this.activeTab === tab) return;
+      this.activeTab = tab;
+      if (tab === "dashboard" || tab === "camera") {
+        this.videoStreamKey = Date.now();
+      }
     },
 
     updateClock() {
@@ -78,6 +88,104 @@ function smartHomeApp() {
 
     get latestEvent() {
       return this.events.length > 0 ? this.events[0] : null;
+    },
+
+    getRuleThreshold(ruleId, fallback) {
+      const found = this.rules.find((r) => r.id === ruleId);
+      if (found && found.threshold !== null && found.threshold !== undefined) {
+        return Number(found.threshold);
+      }
+      return fallback;
+    },
+
+    get tempThreshold() {
+      return this.getRuleThreshold("auto_fan_high_temp", 28.0);
+    },
+
+    get gasThreshold() {
+      return this.getRuleThreshold("gas_leak_alert", 300.0);
+    },
+
+    get isTempHigh() {
+      return Number(this.sensors.temperature) >= this.tempThreshold;
+    },
+
+    get isGasHigh() {
+      return Number(this.sensors.gas_level) >= this.gasThreshold;
+    },
+
+    get tempBadgeText() {
+      const t = Number(this.sensors.temperature);
+      if (t >= this.tempThreshold) return "Warm";
+      if (t < 18) return "Cool";
+      return "OK";
+    },
+
+    get humidityBadgeText() {
+      const h = Number(this.sensors.humidity);
+      if (h > 70) return "High";
+      if (h < 30) return "Dry";
+      return "RH";
+    },
+
+    get gasBadgeText() {
+      const g = Number(this.sensors.gas_level);
+      if (g >= this.gasThreshold) return "Alert";
+      if (g >= this.gasThreshold * 0.75) return "Watch";
+      return "Clean";
+    },
+
+    get tempPercent() {
+      const val = Number(this.sensors.temperature);
+      return Math.max(6, Math.min(100, Math.round((val / 45) * 100)));
+    },
+
+    get humidityPercent() {
+      const val = Number(this.sensors.humidity);
+      return Math.max(6, Math.min(100, Math.round(val)));
+    },
+
+    get gasPercent() {
+      const val = Number(this.sensors.gas_level);
+      const maxScale = Math.max(500, this.gasThreshold * 1.4);
+      return Math.max(6, Math.min(100, Math.round((val / maxScale) * 100)));
+    },
+
+    deviceCardClass(devId) {
+      const active = Boolean(this.devices[devId]);
+      if (devId === "door_lock") {
+        return active
+          ? "bg-emerald-500/15 border-emerald-400/60 text-white shadow-lg shadow-emerald-500/10"
+          : "bg-amber-500/15 border-amber-400/70 text-amber-50 shadow-lg shadow-amber-500/10";
+      }
+      if (!active) {
+        return "bg-slate-900/95 border-slate-700/80 text-slate-200 hover:bg-slate-800/90 hover:border-slate-600";
+      }
+      if (devId === "fan_relay") {
+        return "bg-sky-500/15 border-sky-400/70 text-white shadow-lg shadow-sky-500/15";
+      }
+      return "bg-amber-500/15 border-amber-400/70 text-white shadow-lg shadow-amber-500/15";
+    },
+
+    devicePillClass(devId) {
+      const active = Boolean(this.devices[devId]);
+      if (devId === "door_lock") {
+        return active ? "bg-emerald-400 text-slate-950" : "bg-amber-400 text-slate-950";
+      }
+      if (!active) {
+        return "bg-slate-800 text-slate-300 border border-slate-700";
+      }
+      return devId === "fan_relay"
+        ? "bg-sky-400 text-slate-950"
+        : "bg-amber-400 text-slate-950";
+    },
+
+    deviceStateLabel(devId) {
+      const active = Boolean(this.devices[devId]);
+      if (devId === "door_lock") {
+        return active ? "LOCKED" : "OPEN";
+      }
+      return active ? "ON" : "OFF";
     },
 
     snapshotUrl(filename) {
@@ -295,7 +403,8 @@ function smartHomeApp() {
         });
         this.mode = res.mode;
         this.alarmActive = Boolean(res.alarm_active);
-        this.showToast(`Mode: ${newMode.toUpperCase()}`);
+        const labels = { home: "Acasă (Home)", away: "Plecat (Away)", night: "Noapte (Night)" };
+        this.showToast(`Mode: ${labels[newMode] || newMode.toUpperCase()}`);
       } catch (err) {
         this.showToast(err.message);
       }
@@ -361,11 +470,21 @@ function smartHomeApp() {
     },
 
     async captureSnapshot() {
+      if (this.snapBusy) return;
+      this.snapBusy = true;
       try {
-        await this.apiFetch("/api/camera/snapshot", { method: "POST" });
+        const res = await this.apiFetch("/api/camera/snapshot", { method: "POST" });
+        if (res && res.event) {
+          const exists = this.events.some((e) => e.id === res.event.id);
+          if (!exists) {
+            this.events = [res.event, ...this.events].slice(0, 50);
+          }
+        }
         this.showToast("Snapshot captured");
       } catch (err) {
         this.showToast(err.message);
+      } finally {
+        this.snapBusy = false;
       }
     },
 
@@ -380,14 +499,21 @@ function smartHomeApp() {
     },
 
     async triggerSim(eventType) {
+      if (this.simBusy) return;
+      this.simBusy = true;
       try {
-        await this.apiFetch("/api/simulate", {
+        const res = await this.apiFetch("/api/simulate", {
           method: "POST",
           body: JSON.stringify({ event: eventType }),
         });
-        this.showToast(`Simulated: ${eventType}`);
+        if (res && res.sensors) {
+          this.sensors = { ...this.sensors, ...res.sensors };
+        }
+        this.showToast(`Simulated: ${eventType.replace("_", " ")}`);
       } catch (err) {
         this.showToast(err.message);
+      } finally {
+        this.simBusy = false;
       }
     },
   };
