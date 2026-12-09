@@ -1,8 +1,8 @@
-"""Hardware abstraction for sensors and relay actuators.
+"""Hardware abstraction for sensors, relay actuators, and RFID access control.
 
 Automatically detects Raspberry Pi Linux ARM environments and uses
-`gpiozero` / `adafruit_dht` / `smbus2` when available, falling back seamlessly
-to a physics-aware simulator on development laptops.
+`gpiozero` / `adafruit_dht` / `smbus2` / `mfrc522` when available, falling back
+seamlessly to a physics-aware simulator on development laptops.
 
 Raw GPIO pin mappings are strictly private to this module.
 """
@@ -28,19 +28,71 @@ LOGICAL_DEVICE_IDS = (
     "door_lock",
 )
 
-# Private GPIO/I2C mapping for Raspberry Pi 4 (BCM numbering).
+# Private GPIO/I2C/SPI mapping for Raspberry Pi 4 (BCM numbering).
 # Never expose these raw numbers outside hardware/.
 _GPIO_PIN_MAP: dict[str, int] = {
-    "living_light": 17,
-    "hallway_light": 27,
-    "fan_relay": 22,
-    "door_lock": 23,
-    "pir_sensor": 24,
-    "door_sensor": 25,
-    "dht_pin": 4,
-    "gas_i2c_bus": 1,
-    "gas_i2c_addr": 0x48,  # ADS1115 default I2C address
+    "living_light": 17,     # Physical pin 11 -> Relay CH1 (NO/COM/NC)
+    "hallway_light": 27,    # Physical pin 13 -> Relay CH2 (NO/COM/NC)
+    "fan_relay": 22,        # Physical pin 15 -> Relay CH3 (NO/COM/NC)
+    "door_lock": 23,        # Physical pin 16 -> Relay CH4 (NO/COM/NC)
+    "pir_sensor": 24,       # Physical pin 18 -> OSYOO PIR OUT
+    "door_sensor": 26,      # Physical pin 37 -> Magnetic reed switch (avoids RC522 RST on BCM 25)
+    "dht_pin": 4,           # Physical pin 7  -> DHT11 DATA
+    "gas_digital_pin": 16,  # Physical pin 36 -> OSYOO Gas/Smoke DO (LM393 digital fallback)
+    "gas_i2c_bus": 1,       # Physical pins 3 (BCM 2 SDA) & 5 (BCM 3 SCL)
+    "gas_i2c_addr": 0x48,   # ADS1115 / PCF8591 default I2C address for OSYOO Gas AO
+    "rfid_spi_bus": 0,      # SPI0: MOSI=BCM 10 (pin 19), MISO=BCM 9 (pin 21), SCLK=BCM 11 (pin 23)
+    "rfid_spi_dev": 0,      # SPI0 CE0 = BCM 8 (pin 24) -> RC522 SDA/SS
+    "rfid_rst": 25,         # Physical pin 22 -> RC522 RST
 }
+
+_DHT_MIN_INTERVAL_SEC = 2.0
+_DHT11_TEMP_MIN = 0.0
+_DHT11_TEMP_MAX = 50.0
+_DHT11_HUM_MIN = 15.0
+_DHT11_HUM_MAX = 95.0
+
+_RFID_POLL_INTERVAL_SEC = 0.15
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning("Invalid float for %s=%r; using default %s", name, raw, default)
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw, 0)
+    except ValueError:
+        logger.warning("Invalid integer for %s=%r; using default %s", name, raw, default)
+        return default
+
+
+def _parse_authorized_uids(raw: str) -> set[str]:
+    uids: set[str] = set()
+    for token in raw.split(","):
+        cleaned = token.strip().upper().replace(":", "").replace("-", "").replace(" ", "")
+        if cleaned:
+            uids.add(cleaned)
+    return uids
 
 
 def detect_raspberry_pi() -> bool:
@@ -84,6 +136,22 @@ class HardwareManager:
             "door_lock": True,
         }
 
+        # Calibration parameters (env-overridable for physical bench tuning)
+        self._relay_active_high = _env_bool("RELAY_ACTIVE_HIGH", False)
+        self._door_lock_inverted = _env_bool("DOOR_LOCK_INVERTED", True)
+        self._temp_offset = _env_float("DHT_TEMP_OFFSET", 0.0)
+        self._humidity_offset = _env_float("DHT_HUMIDITY_OFFSET", 0.0)
+        self._pir_warmup_sec = max(0.0, _env_float("PIR_WARMUP_SEC", 0.0))
+        self._pir_hold_sec = max(0.0, _env_float("PIR_HOLD_SEC", 0.0))
+        self._gas_adc_type = os.getenv("GAS_ADC_TYPE", "ads1115").strip().lower() or "ads1115"
+        self._gas_i2c_addr = _env_int("GAS_I2C_ADDR", _GPIO_PIN_MAP["gas_i2c_addr"])
+        self._gas_baseline_volts = max(0.05, _env_float("GAS_BASELINE_VOLTS", 0.6))
+        self._gas_max_volts = max(self._gas_baseline_volts + 0.2, _env_float("GAS_MAX_VOLTS", 3.3))
+        self._gas_do_active_low = _env_bool("GAS_DO_ACTIVE_LOW", True)
+        self._authorized_uids = _parse_authorized_uids(os.getenv("RFID_AUTHORIZED_UIDS", ""))
+        self._rfid_cooldown_sec = max(0.2, _env_float("RFID_COOLDOWN_SEC", 2.5))
+        self._rfid_auto_relock_sec = max(0.0, _env_float("RFID_AUTO_RELOCK_SEC", 0.0))
+
         # Simulation state
         self._sim_start = time.monotonic()
         self._sim_last_step = self._sim_start
@@ -93,15 +161,25 @@ class HardwareManager:
         self._sim_motion_until = 0.0
         self._sim_door_open = False
 
-        # Real GPIO handles (populated only when on Pi with libraries installed)
+        # Real GPIO/I2C/SPI handles (populated only when on Pi with libraries installed)
         self._gpio_relays: dict[str, Any] = {}
         self._pir_device: Any = None
+        self._pir_init_time = time.monotonic()
+        self._pir_last_motion_time = -1e9
         self._door_device: Any = None
         self._dht_device: Any = None
-        self._i2c_bus: Any = None
-        self._last_dht_read = 0.0
+        self._last_dht_read = -_DHT_MIN_INTERVAL_SEC
         self._cached_temp = 23.4
         self._cached_humidity = 48.0
+        self._i2c_bus: Any = None
+        self._gas_digital_device: Any = None
+        self._cached_gas = 115.0
+        self._rfid_reader: Any = None
+        self._last_rfid_time = -self._rfid_cooldown_sec
+        self._last_rfid_uid = ""
+        self._stop_event = threading.Event()
+        self._rfid_thread: threading.Thread | None = None
+        self._relock_timer: threading.Timer | None = None
 
         if self._is_pi:
             self._init_raspberry_pi_hardware()
@@ -113,10 +191,26 @@ class HardwareManager:
         """Return True when operating in software simulation mode."""
         return not self._is_pi
 
+    def _relay_coil_state(self, device_id: str, logical_state: bool) -> bool:
+        """Translate logical device state into physical relay coil excitation.
+
+        For NO/COM/NC door locks (`door_lock=True` means locked), keeping the coil
+        de-energized when locked works safely for both fail-secure (COM+NO) and
+        fail-safe (COM+NC) hardware when `DOOR_LOCK_INVERTED=True`.
+        """
+        if device_id == "door_lock" and self._door_lock_inverted:
+            return not logical_state
+        return logical_state
+
     def _init_raspberry_pi_hardware(self) -> None:
-        """Initialize GPIO/I2C drivers; fall back to simulation if unavailable."""
+        """Initialize GPIO/I2C/SPI drivers; fall back to simulation if unavailable."""
         try:
-            from gpiozero import Button, MotionSensor, OutputDevice
+            import gpiozero
+
+            OutputDevice = gpiozero.OutputDevice
+            MotionSensor = gpiozero.MotionSensor
+            Button = gpiozero.Button
+            DigitalInputDevice = getattr(gpiozero, "DigitalInputDevice", Button)
         except ImportError:
             logger.warning(
                 "gpiozero not installed on ARM host; falling back to simulation mode"
@@ -127,14 +221,21 @@ class HardwareManager:
         try:
             for dev_id in LOGICAL_DEVICE_IDS:
                 pin = _GPIO_PIN_MAP[dev_id]
-                initial = self._devices[dev_id]
-                # Standard relay modules are often active-high or configurable;
-                # active_high=True is clean default for MOSFET/solid-state relays.
+                coil_initial = self._relay_coil_state(dev_id, self._devices[dev_id])
                 self._gpio_relays[dev_id] = OutputDevice(
-                    pin, active_high=True, initial_value=initial
+                    pin,
+                    active_high=self._relay_active_high,
+                    initial_value=coil_initial,
                 )
 
-            self._pir_device = MotionSensor(_GPIO_PIN_MAP["pir_sensor"])
+            try:
+                self._pir_device = MotionSensor(
+                    _GPIO_PIN_MAP["pir_sensor"], pull_up=False, queue_len=1
+                )
+            except TypeError:
+                self._pir_device = MotionSensor(_GPIO_PIN_MAP["pir_sensor"])
+
+            self._pir_init_time = time.monotonic()
             self._door_device = Button(_GPIO_PIN_MAP["door_sensor"], pull_up=True)
         except Exception as exc:
             logger.warning(
@@ -145,7 +246,7 @@ class HardwareManager:
             self._is_pi = False
             return
 
-        # Optional DHT22 climate sensor
+        # Optional DHT11 climate sensor
         try:
             import adafruit_dht
             import board
@@ -153,19 +254,187 @@ class HardwareManager:
             pin_attr = f"D{_GPIO_PIN_MAP['dht_pin']}"
             dht_pin = getattr(board, pin_attr, None)
             if dht_pin is not None:
-                self._dht_device = adafruit_dht.DHT22(dht_pin, use_pulseio=False)
+                try:
+                    self._dht_device = adafruit_dht.DHT11(dht_pin, use_pulseio=False)
+                except TypeError:
+                    self._dht_device = adafruit_dht.DHT11(dht_pin)
         except Exception as exc:
-            logger.info("DHT22 driver unavailable (%s); using fallback temp/humidity", exc)
+            logger.info("DHT11 driver unavailable (%s); using fallback temp/humidity", exc)
 
-        # Optional I2C ADS1115 ADC for analog gas sensor (MQ-2 / MQ-135)
+        # Optional digital DO fallback for OSYOO Gas/Smoke sensor (LM393 active-LOW)
+        try:
+            self._gas_digital_device = DigitalInputDevice(
+                _GPIO_PIN_MAP["gas_digital_pin"], pull_up=True
+            )
+        except Exception as exc:
+            logger.info("Gas DO GPIO unavailable (%s); relying on I2C ADC if present", exc)
+
+        # Optional I2C ADC (ADS1115 or PCF8591) for OSYOO Gas/Smoke AO pin
         try:
             import smbus2
 
             self._i2c_bus = smbus2.SMBus(_GPIO_PIN_MAP["gas_i2c_bus"])
+            if self._gas_adc_type == "ads1115":
+                # Configure AIN0 vs GND, +/-4.096V PGA, continuous conversion, 128 SPS
+                self._i2c_bus.write_i2c_block_data(
+                    self._gas_i2c_addr, 0x01, [0xC2, 0x83]
+                )
         except Exception as exc:
-            logger.info("I2C bus unavailable (%s); using baseline gas reading", exc)
+            logger.info("Gas I2C ADC unavailable (%s); using DO/baseline gas reading", exc)
+            if self._i2c_bus is not None:
+                try:
+                    self._i2c_bus.close()
+                except Exception:
+                    pass
+                self._i2c_bus = None
+
+        # Optional RFID RC522 reader over SPI0
+        try:
+            from mfrc522 import MFRC522
+
+            try:
+                self._rfid_reader = MFRC522(
+                    bus=_GPIO_PIN_MAP["rfid_spi_bus"],
+                    device=_GPIO_PIN_MAP["rfid_spi_dev"],
+                )
+            except TypeError:
+                self._rfid_reader = MFRC522()
+
+            self._rfid_thread = threading.Thread(
+                target=self._rfid_poll_loop,
+                name="rfid-rc522-poll",
+                daemon=True,
+            )
+            self._rfid_thread.start()
+        except Exception as exc:
+            logger.info("RFID RC522 driver unavailable (%s); RFID access disabled", exc)
 
         logger.info("HardwareManager initialized in RASPBERRY PI mode")
+
+    def _gas_volts_to_ppm(self, volts: float) -> float:
+        """Convert analog gas sensor voltage to calibrated ppm-equivalent index."""
+        v = max(0.0, volts)
+        if v <= self._gas_baseline_volts:
+            ratio = v / self._gas_baseline_volts
+            ppm = 80.0 + ratio * 35.0
+        else:
+            span = self._gas_max_volts - self._gas_baseline_volts
+            ratio = (v - self._gas_baseline_volts) / span
+            ppm = 115.0 + ratio * (1000.0 - 115.0)
+        return round(max(50.0, min(1000.0, ppm)), 1)
+
+    def _read_gas_level(self) -> float:
+        """Read OSYOO gas sensor via I2C ADC (ADS1115/PCF8591) with DO GPIO fallback."""
+        adc_ppm: float | None = None
+        if self._i2c_bus is not None:
+            try:
+                if self._gas_adc_type == "pcf8591":
+                    raw_byte = int(self._i2c_bus.read_byte_data(self._gas_i2c_addr, 0x40)) & 0xFF
+                    volts = (raw_byte / 255.0) * 3.3
+                else:
+                    data = self._i2c_bus.read_i2c_block_data(
+                        self._gas_i2c_addr, 0x00, 2
+                    )
+                    raw = (data[0] << 8) | data[1]
+                    if raw > 32767:
+                        raw -= 65536
+                    volts = (max(0, raw) / 32767.0) * 4.096
+                adc_ppm = self._gas_volts_to_ppm(volts)
+            except Exception as exc:
+                logger.debug("Gas I2C ADC read error: %s", exc)
+
+        do_triggered = False
+        if self._gas_digital_device is not None:
+            try:
+                pin_high = bool(self._gas_digital_device.value)
+                do_triggered = (not pin_high) if self._gas_do_active_low else pin_high
+            except Exception as exc:
+                logger.debug("Gas DO read error: %s", exc)
+
+        if adc_ppm is not None:
+            self._cached_gas = max(adc_ppm, 450.0) if do_triggered else adc_ppm
+        elif self._gas_digital_device is not None:
+            self._cached_gas = 450.0 if do_triggered else 115.0
+
+        return self._cached_gas
+
+    def _auto_relock_door(self) -> None:
+        """Relock door after timed RFID unlock."""
+        try:
+            self.set_device("door_lock", True)
+            logger.info("RFID auto-relock engaged (door_lock=True)")
+        except Exception as exc:
+            logger.debug("RFID auto-relock failed: %s", exc)
+
+    def _poll_rfid_once(self) -> str | None:
+        """Perform one non-blocking RC522 scan and toggle/unlock door_lock if authorized."""
+        reader = self._rfid_reader
+        if reader is None:
+            return None
+
+        try:
+            req_idl = getattr(reader, "PICC_REQIDL", 0x26)
+            mi_ok = getattr(reader, "MI_OK", 0)
+            status, _ = reader.MFRC522_Request(req_idl)
+            if status != mi_ok:
+                return None
+
+            status, uid_bytes = reader.MFRC522_Anticoll()
+            if status != mi_ok or not uid_bytes:
+                return None
+        except Exception as exc:
+            logger.debug("RFID RC522 poll error: %s", exc)
+            return None
+
+        uid_hex = "".join(f"{int(b) & 0xFF:02X}" for b in uid_bytes)
+        uid_int = 0
+        for b in uid_bytes:
+            uid_int = (uid_int << 8) | (int(b) & 0xFF)
+        uid_dec = str(uid_int)
+
+        now = time.monotonic()
+        with self._lock:
+            if (now - self._last_rfid_time) < self._rfid_cooldown_sec:
+                return None
+
+            self._last_rfid_uid = uid_hex
+            self._last_rfid_time = now
+
+            if self._authorized_uids and (
+                uid_hex not in self._authorized_uids and uid_dec not in self._authorized_uids
+            ):
+                logger.warning("Unauthorized RFID card rejected (UID=%s)", uid_hex)
+                return uid_hex
+
+            if self._rfid_auto_relock_sec > 0.0:
+                self.set_device("door_lock", False)
+                if self._relock_timer is not None:
+                    self._relock_timer.cancel()
+                self._relock_timer = threading.Timer(
+                    self._rfid_auto_relock_sec, self._auto_relock_door
+                )
+                self._relock_timer.daemon = True
+                self._relock_timer.start()
+                logger.info(
+                    "Authorized RFID card (UID=%s) unlocked door for %.1fs",
+                    uid_hex,
+                    self._rfid_auto_relock_sec,
+                )
+            else:
+                new_lock_state = not self._devices["door_lock"]
+                self.set_device("door_lock", new_lock_state)
+                logger.info(
+                    "Authorized RFID card (UID=%s) set door_lock=%s",
+                    uid_hex,
+                    new_lock_state,
+                )
+            return uid_hex
+
+    def _rfid_poll_loop(self) -> None:
+        """Background non-blocking loop polling RC522 for MIFARE tags."""
+        while not self._stop_event.is_set():
+            self._poll_rfid_once()
+            self._stop_event.wait(_RFID_POLL_INTERVAL_SEC)
 
     def _step_simulation(self) -> None:
         """Advance simulated environmental physics based on elapsed time."""
@@ -202,37 +471,51 @@ class HardwareManager:
         self._sim_gas = round(max(50.0, min(950.0, self._sim_gas)), 1)
 
     def _read_pi_sensors(self) -> dict[str, float | bool]:
-        """Read physical Raspberry Pi sensors with safe error guards."""
+        """Read physical Raspberry Pi sensors with safe error guards and calibration."""
         now = time.monotonic()
-        # DHT22 hardware allows max ~1 read every 2 seconds
-        if self._dht_device is not None and (now - self._last_dht_read) >= 2.0:
+        # DHT11 hardware allows max ~1 read every 2 seconds
+        if self._dht_device is not None and (now - self._last_dht_read) >= _DHT_MIN_INTERVAL_SEC:
             self._last_dht_read = now
             try:
                 t = self._dht_device.temperature
                 h = self._dht_device.humidity
                 if t is not None and h is not None:
-                    self._cached_temp = round(float(t), 1)
-                    self._cached_humidity = round(float(h), 1)
+                    t_f = float(t)
+                    h_f = float(h)
+                    if (
+                        _DHT11_TEMP_MIN <= t_f <= _DHT11_TEMP_MAX
+                        and _DHT11_HUM_MIN <= h_f <= _DHT11_HUM_MAX
+                    ):
+                        self._cached_temp = round(
+                            max(0.0, min(50.0, t_f + self._temp_offset)), 1
+                        )
+                        self._cached_humidity = round(
+                            max(20.0, min(90.0, h_f + self._humidity_offset)), 1
+                        )
             except RuntimeError:
-                pass  # Normal transient checksum miss on DHT sensors
+                pass  # Normal transient checksum miss on DHT11 sensors
             except Exception as exc:
-                logger.debug("DHT read error: %s", exc)
+                logger.debug("DHT11 read error: %s", exc)
 
-        gas_val = 115.0
-        if self._i2c_bus is not None:
-            try:
-                # Read ADS1115 conversion register (if configured in continuous mode)
-                data = self._i2c_bus.read_i2c_block_data(
-                    _GPIO_PIN_MAP["gas_i2c_addr"], 0x00, 2
-                )
-                raw = (data[0] << 8) | data[1]
-                if raw > 32767:
-                    raw -= 65536
-                gas_val = round(max(50.0, min(1000.0, (abs(raw) / 32767.0) * 800.0)), 1)
-            except Exception:
-                pass
+        gas_val = self._read_gas_level()
 
-        motion = bool(self._pir_device.motion_detected) if self._pir_device else False
+        if (now - self._pir_init_time) < self._pir_warmup_sec:
+            motion = False
+        else:
+            raw_motion = (
+                bool(self._pir_device.motion_detected) if self._pir_device else False
+            )
+            if raw_motion:
+                self._pir_last_motion_time = now
+                motion = True
+            elif (
+                self._pir_hold_sec > 0.0
+                and (now - self._pir_last_motion_time) < self._pir_hold_sec
+            ):
+                motion = True
+            else:
+                motion = False
+
         # Normally-closed magnetic reed switch: pressed = closed, released = open
         door_open = not bool(self._door_device.is_pressed) if self._door_device else False
 
@@ -275,7 +558,7 @@ class HardwareManager:
             self._devices[device_id] = target_state
             if self._is_pi and device_id in self._gpio_relays:
                 relay = self._gpio_relays[device_id]
-                if target_state:
+                if self._relay_coil_state(device_id, target_state):
                     relay.on()
                 else:
                     relay.off()
@@ -308,26 +591,64 @@ class HardwareManager:
             return self.read_sensors()
 
     def _cleanup_gpio(self) -> None:
+        self._stop_event.set()
+        if self._relock_timer is not None:
+            self._relock_timer.cancel()
+            self._relock_timer = None
+        self._rfid_thread = None
+
         for dev in self._gpio_relays.values():
             try:
                 dev.close()
             except Exception:
                 pass
         self._gpio_relays.clear()
-        for dev in (self._pir_device, self._door_device, self._dht_device):
+
+        for dev in (self._pir_device, self._door_device, self._gas_digital_device):
             if dev is not None:
                 try:
                     dev.close()
                 except Exception:
                     pass
+        self._pir_device = None
+        self._door_device = None
+        self._gas_digital_device = None
+
+        if self._dht_device is not None:
+            for method_name in ("exit", "close"):
+                fn = getattr(self._dht_device, method_name, None)
+                if callable(fn):
+                    try:
+                        fn()
+                        break
+                    except Exception:
+                        pass
+            self._dht_device = None
+
         if self._i2c_bus is not None:
             try:
                 self._i2c_bus.close()
             except Exception:
                 pass
+            self._i2c_bus = None
+
+        if self._rfid_reader is not None:
+            for method_name in ("close", "cleanup"):
+                fn = getattr(self._rfid_reader, method_name, None)
+                if callable(fn):
+                    try:
+                        fn()
+                        break
+                    except Exception:
+                        pass
+            self._rfid_reader = None
 
     def close(self) -> None:
         """Release underlying hardware resources."""
+        self._stop_event.set()
+        rfid_thread = self._rfid_thread
+        if rfid_thread is not None and rfid_thread.is_alive():
+            rfid_thread.join(timeout=1.0)
         with self._lock:
             if self._is_pi:
                 self._cleanup_gpio()
