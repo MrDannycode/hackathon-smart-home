@@ -286,6 +286,25 @@ class HardwareManager:
             )
         return False
 
+    def _apply_arduino_access(self, payload: dict[str, Any]) -> bool:
+        """Apply an RFID event or already-verified telemetry access state."""
+        auth = str(payload.get("auth", "")).strip().upper()
+        if auth not in {"LOCKED", "UNLOCKED", "INTRUDER_ALERT"}:
+            return False
+        uid = str(payload.get("rfid_uid", payload.get("rfid", "NONE"))).strip().upper()
+        with self._lock:
+            locked = auth != "UNLOCKED"
+            changed = self._devices["door_lock"] != locked
+            self._devices["door_lock"] = locked
+            if uid and uid != "NONE":
+                if uid != self._last_rfid_uid or changed or "rfid_uid" in payload:
+                    log = logger.warning if auth == "INTRUDER_ALERT" or payload.get("access") == "DENIED" else logger.info
+                    log("Arduino RFID scan UID=%s auth=%s", uid, auth)
+                self._last_rfid_uid = uid
+            if changed:
+                logger.info("Arduino door lock state: %s", auth)
+        return True
+
     def _process_arduino_line(self, raw_line: str) -> bool:
         """Parse, verify checksum, and apply one JSON line from Arduino Mega."""
         line = raw_line.strip()
@@ -299,6 +318,15 @@ class HardwareManager:
 
         if not isinstance(payload, dict):
             return False
+
+        # RFID events are separate from checksummed sensor telemetry.
+        # A partial/corrupt telemetry packet must never bypass verification.
+        if (
+            isinstance(payload.get("rfid_uid"), str)
+            and payload["rfid_uid"].strip()
+            and not any(key in payload for key in ("temp", "hum", "gas", "pir", "sig"))
+        ):
+            return self._apply_arduino_access(payload)
 
         try:
             temp_f = float(payload["temp"])
@@ -324,8 +352,6 @@ class HardwareManager:
                 )
                 return False
 
-        auth_status = str(payload.get("auth", "")).strip().upper()
-        rfid_uid = str(payload.get("rfid", "NONE")).strip().upper()
         door_open = bool(payload.get("door_open", False))
 
         with self._lock:
@@ -341,20 +367,10 @@ class HardwareManager:
             self._arduino_motion = bool(pir_i)
             self._arduino_door_open = door_open
 
-            if auth_status == "UNLOCKED":
-                self._devices["door_lock"] = False
-            elif auth_status in {"LOCKED", "INTRUDER_ALERT"}:
-                self._devices["door_lock"] = True
+            self._apply_arduino_access(payload)
 
-            if rfid_uid and rfid_uid != "NONE" and rfid_uid != self._last_rfid_uid:
-                self._last_rfid_uid = rfid_uid
-                if auth_status == "INTRUDER_ALERT":
-                    logger.warning("Arduino RFID intruder alert for UID=%s", rfid_uid)
-                else:
-                    logger.info("Arduino RFID scan UID=%s auth=%s", rfid_uid, auth_status)
-
-            # Mirror local Arduino fail-safe ventilation if gas > 450
-            if gas_i > 450:
+            # A ventilation reading must not overwrite the door's reported state.
+            if gas_i > 450 and self._arduino_relay_device != "door_lock":
                 self._devices[self._arduino_relay_device] = True
 
         return True
@@ -766,10 +782,10 @@ class HardwareManager:
             self._devices[device_id] = target_state
 
             if self._is_pi and self._serial_conn is not None:
-                if device_id == self._arduino_relay_device:
-                    self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
-                elif device_id == "door_lock":
+                if device_id == "door_lock":
                     self._send_arduino_command("LOCK" if target_state else "UNLOCK")
+                elif device_id == self._arduino_relay_device:
+                    self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
             elif self._is_pi and device_id in self._gpio_relays:
                 relay = self._gpio_relays[device_id]
                 if self._relay_coil_state(device_id, target_state):

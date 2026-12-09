@@ -1,0 +1,301 @@
+#include <SPI.h>
+#include <MFRC522.h>
+#include <DHT.h>
+#include <math.h>
+#include <string.h>
+
+#define DHTPIN 2
+#define DHTTYPE DHT11
+#define PIR_PIN 3
+#define RELAY_PIN 4
+#define GAS_PIN A0
+
+#define MEGA_SS_PIN 53
+#define SS_PIN 48
+#define RST_PIN 49
+
+const byte RELAY_UNLOCKED = HIGH;
+const byte RELAY_LOCKED = LOW;
+
+const unsigned long RFID_INTERVAL_MS = 100;
+const unsigned long CARD_ABSENCE_MS = 500;
+const unsigned long RELOCK_INTERVAL_MS = 10000;
+const unsigned long TELEMETRY_INTERVAL_MS = 500;
+const unsigned long DHT_INTERVAL_MS = 2000;
+
+const String AUTH_UID_1 = "D32CB70C";
+const String AUTH_UID_2 = "23FF7CFA";
+
+DHT dht(DHTPIN, DHTTYPE);
+MFRC522 mfrc522(SS_PIN, RST_PIN);
+
+String lastRfid = "NONE";
+String presentUid = "";
+
+bool doorUnlocked = false;
+bool authorizedCardPresent = false;
+bool relockPending = false;
+
+unsigned long lastRfidPoll = 0;
+unsigned long lastCardSeen = 0;
+unsigned long relockStarted = 0;
+unsigned long lastTelemetry = 0;
+unsigned long lastDhtRead = 0;
+
+// Aceleasi valori de rezerva ca in programul anterior.
+float temperature = 22.5;
+float humidity = 45.0;
+
+char commandBuffer[32];
+byte commandLength = 0;
+bool commandOverflow = false;
+
+bool isAuthorizedUid(const String& uid) {
+  return uid == AUTH_UID_1 || uid == AUTH_UID_2;
+}
+
+const char* getAuthStatus() {
+  return doorUnlocked ? "UNLOCKED" : "LOCKED";
+}
+
+void setDoorUnlocked(bool unlocked) {
+  doorUnlocked = unlocked;
+
+  digitalWrite(
+    RELAY_PIN,
+    unlocked ? RELAY_UNLOCKED : RELAY_LOCKED
+  );
+}
+
+String getUidHex() {
+  String uid;
+  uid.reserve(20);
+
+  for (byte i = 0; i < mfrc522.uid.size; i++) {
+    if (mfrc522.uid.uidByte[i] < 0x10) {
+      uid += "0";
+    }
+    uid += String(mfrc522.uid.uidByte[i], HEX);
+  }
+
+  uid.toUpperCase();
+  return uid;
+}
+
+void sendRfidEvent(const String& uid, bool authorized) {
+  Serial.print(F("{\"rfid_uid\":\""));
+  Serial.print(uid);
+  Serial.print(F("\",\"access\":\""));
+  Serial.print(authorized ? "GRANTED" : "DENIED");
+  Serial.print(F("\",\"auth\":\""));
+  Serial.print(getAuthStatus());
+  Serial.println(F("\"}"));
+}
+
+void startRelockTimer(unsigned long now) {
+  if (doorUnlocked && !relockPending) {
+    relockStarted = now;
+    relockPending = true;
+  }
+}
+
+void handleRfid() {
+  unsigned long now = millis();
+
+  if (now - lastRfidPoll < RFID_INTERVAL_MS) {
+    return;
+  }
+  lastRfidPoll = now;
+
+  byte atqa[2];
+  byte atqaSize = sizeof(atqa);
+
+  // WUPA detecteaza si cardurile puse anterior in HALT.
+  MFRC522::StatusCode status =
+    mfrc522.PICC_WakeupA(atqa, &atqaSize);
+
+  bool cardRead = false;
+  String uid;
+
+  if (status == MFRC522::STATUS_OK ||
+      status == MFRC522::STATUS_COLLISION) {
+    if (mfrc522.PICC_ReadCardSerial()) {
+      uid = getUidHex();
+      cardRead = true;
+
+      mfrc522.PICC_HaltA();
+      mfrc522.PCD_StopCrypto1();
+    }
+  }
+
+  now = millis();
+
+  if (cardRead) {
+    lastCardSeen = now;
+
+    // Un eveniment doar la apropiere sau schimbarea cardului.
+    if (uid != presentUid) {
+      presentUid = uid;
+      lastRfid = uid;
+
+      bool authorized = isAuthorizedUid(uid);
+      authorizedCardPresent = authorized;
+
+      if (authorized) {
+        setDoorUnlocked(true);
+        relockPending = false;
+      } else {
+        // Un card neautorizat nu prelungeste deblocarea.
+        startRelockTimer(now);
+      }
+
+      sendRfidEvent(uid, authorized);
+    }
+    return;
+  }
+
+  // Confirmam absenta pentru a evita reactii la o citire ratata.
+  if (presentUid.length() > 0 &&
+      now - lastCardSeen >= CARD_ABSENCE_MS) {
+    presentUid = "";
+    authorizedCardPresent = false;
+    startRelockTimer(now);
+  }
+}
+
+void handleRelockTimer() {
+  if (relockPending &&
+      !authorizedCardPresent &&
+      millis() - relockStarted >= RELOCK_INTERVAL_MS) {
+    setDoorUnlocked(false);
+    relockPending = false;
+  }
+}
+
+void processCommand(const char* command) {
+  if (strcmp(command, "LOCK") == 0) {
+    setDoorUnlocked(false);
+    relockPending = false;
+
+    // Daca un card este deja prezent, nu deblocam din nou
+    // pana nu este indepartat si apropiat din nou.
+  } else if (strcmp(command, "UNLOCK") == 0) {
+    setDoorUnlocked(true);
+    relockPending = false;
+
+    if (!authorizedCardPresent) {
+      startRelockTimer(millis());
+    }
+  }
+
+  // RELAY_ON si RELAY_OFF sunt ignorate intentionat.
+  // Acest releu apartine exclusiv incuietorii.
+}
+
+void handleSerialCommands() {
+  // Limita pe iteratie pentru a permite si celelalte operatii.
+  byte processed = 0;
+
+  while (Serial.available() > 0 && processed < 64) {
+    char c = (char)Serial.read();
+    processed++;
+
+    if (c == '\r') {
+      continue;
+    }
+
+    if (c == '\n') {
+      if (!commandOverflow) {
+        commandBuffer[commandLength] = '\0';
+        processCommand(commandBuffer);
+      }
+
+      commandLength = 0;
+      commandOverflow = false;
+    } else if (!commandOverflow) {
+      if (commandLength < sizeof(commandBuffer) - 1) {
+        commandBuffer[commandLength++] = c;
+      } else {
+        commandOverflow = true;
+      }
+    }
+  }
+}
+
+void updateClimate() {
+  unsigned long now = millis();
+
+  if (now - lastDhtRead < DHT_INTERVAL_MS) {
+    return;
+  }
+  lastDhtRead = now;
+
+  float newTemperature = dht.readTemperature();
+  float newHumidity = dht.readHumidity();
+
+  if (!isnan(newTemperature)) {
+    temperature = roundf(newTemperature * 10.0f) / 10.0f;
+  }
+
+  if (!isnan(newHumidity)) {
+    humidity = roundf(newHumidity * 10.0f) / 10.0f;
+  }
+}
+
+void sendTelemetry() {
+  unsigned long now = millis();
+
+  if (now - lastTelemetry < TELEMETRY_INTERVAL_MS) {
+    return;
+  }
+  lastTelemetry = now;
+
+  int gas = analogRead(GAS_PIN);
+  int pir = digitalRead(PIR_PIN);
+
+  // Gazul nu comanda releul incuietorii.
+  int checksum =
+    ((int)temperature + (int)humidity + gas + pir) ^ 0x5A;
+
+  Serial.print(F("{\"temp\":"));
+  Serial.print(temperature, 1);
+  Serial.print(F(",\"hum\":"));
+  Serial.print(humidity, 1);
+  Serial.print(F(",\"gas\":"));
+  Serial.print(gas);
+  Serial.print(F(",\"pir\":"));
+  Serial.print(pir);
+  Serial.print(F(",\"rfid\":\""));
+  Serial.print(lastRfid);
+  Serial.print(F("\",\"auth\":\""));
+  Serial.print(getAuthStatus());
+  Serial.print(F("\",\"sig\":"));
+  Serial.print(checksum);
+  Serial.println(F("}"));
+}
+
+void setup() {
+  // Stabilim starea initiala inainte de activarea iesirii.
+  digitalWrite(RELAY_PIN, RELAY_LOCKED);
+  pinMode(RELAY_PIN, OUTPUT);
+
+  pinMode(PIR_PIN, INPUT);
+
+  pinMode(MEGA_SS_PIN, OUTPUT);
+  digitalWrite(MEGA_SS_PIN, HIGH);
+
+  Serial.begin(115200);
+  SPI.begin();
+  mfrc522.PCD_Init();
+  dht.begin();
+
+  Serial.println(F("{\"status\":\"rfid_ready\"}"));
+}
+
+void loop() {
+  handleSerialCommands();
+  handleRfid();
+  handleRelockTimer();
+  updateClimate();
+  sendTelemetry();
+}

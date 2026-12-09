@@ -160,6 +160,7 @@ def create_app(
         )
 
         loop_task = asyncio.create_task(sensor_automation_loop(app))
+        logger.info("Application directory: %s", Path(__file__).resolve().parent.parent)
         logger.info(
             "Smart Home server started (port=%s, remote_pin=%s, hardware=%s, camera=%s)",
             cfg.port,
