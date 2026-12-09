@@ -1,4 +1,5 @@
 -r requirements.txt
+pyserial>=3.5
 gpiozero>=2.0.1
 lgpio>=0.2.2.0
 adafruit-circuitpython-dht>=4.0.0
@@ -6,6 +7,7 @@ smbus2>=0.4.3
 spidev>=3.6
 mfrc522>=0.0.7
 # On Raspberry Pi OS Bookworm/Bullseye:
-# - Enable I2C & SPI via: sudo raspi-config (Interface Options -> I2C, SPI)
+# - Arduino Mega USB Serial bridge is auto-detected on /dev/ttyACM0 or /dev/ttyUSB0 (115200 baud)
+# - If using direct RPi4 GPIO/I2C/SPI instead of Arduino: enable I2C & SPI via `sudo raspi-config`
 # - If mfrc522 needs RPi.GPIO compatibility on Bookworm: sudo apt install -y python3-rpi-lgpio
 # - picamera2 is typically installed via apt: sudo apt install -y python3-picamera2

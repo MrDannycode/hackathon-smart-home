@@ -1,14 +1,18 @@
 """Hardware abstraction for sensors, relay actuators, and RFID access control.
 
-Automatically detects Raspberry Pi Linux ARM environments and uses
-`gpiozero` / `adafruit_dht` / `smbus2` / `mfrc522` when available, falling back
-seamlessly to a physics-aware simulator on development laptops.
+Supports three runtime backends behind the unified `HardwareManager` contract:
+1. Arduino Mega USB Serial JSON bridge (115200 baud) attached to Raspberry Pi 4
+   (handling DHT11, OSYOO PIR, OSYOO Gas A0, NO/COM/NC Relay, and RC522 RFID).
+2. Direct Raspberry Pi 4 GPIO / I2C / SPI drivers (`gpiozero`, `adafruit_dht`,
+   `smbus2`, `mfrc522`) when no Arduino Serial bridge is present.
+3. Physics-aware software simulator fallback on development laptops.
 
-Raw GPIO pin mappings are strictly private to this module.
+Raw GPIO/Serial pin mappings are strictly private to this module.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -28,8 +32,10 @@ LOGICAL_DEVICE_IDS = (
     "door_lock",
 )
 
-# Private GPIO/I2C/SPI mapping for Raspberry Pi 4 (BCM numbering).
-# Never expose these raw numbers outside hardware/.
+# Private GPIO/I2C/SPI mapping for Raspberry Pi 4 direct wiring (BCM numbering).
+# Note: When sensors/relay/RC522 are wired to the Arduino Mega USB bridge,
+# the Mega handles pins internally (DHT11=D2, PIR=D3, Relay=D4, Gas=A0, RC522=50-53/RST 5).
+# Never expose raw pin numbers outside hardware/.
 _GPIO_PIN_MAP: dict[str, int] = {
     "living_light": 17,     # Physical pin 11 -> Relay CH1 (NO/COM/NC)
     "hallway_light": 27,    # Physical pin 13 -> Relay CH2 (NO/COM/NC)
@@ -53,6 +59,7 @@ _DHT11_HUM_MIN = 15.0
 _DHT11_HUM_MAX = 95.0
 
 _RFID_POLL_INTERVAL_SEC = 0.15
+_ARDUINO_SIG_KEY = 0x5A
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -124,8 +131,9 @@ class HardwareManager:
 
     def __init__(self, simulation_mode: bool | None = None) -> None:
         self._lock = threading.RLock()
+        self._arduino_port_override = os.getenv("ARDUINO_SERIAL_PORT", "").strip()
         if simulation_mode is None:
-            self._is_pi = detect_raspberry_pi()
+            self._is_pi = detect_raspberry_pi() or bool(self._arduino_port_override)
         else:
             self._is_pi = not simulation_mode
 
@@ -136,7 +144,17 @@ class HardwareManager:
             "door_lock": True,
         }
 
-        # Calibration parameters (env-overridable for physical bench tuning)
+        # Arduino Mega USB Serial bridge config
+        self._arduino_baud = _env_int("ARDUINO_BAUD_RATE", 115200)
+        self._arduino_verify_sig = _env_bool("ARDUINO_VERIFY_SIG", True)
+        relay_dev = os.getenv("ARDUINO_RELAY_DEVICE", "fan_relay").strip()
+        self._arduino_relay_device = (
+            relay_dev if relay_dev in LOGICAL_DEVICE_IDS else "fan_relay"
+        )
+        self._arduino_gas_scale = _env_float("ARDUINO_GAS_SCALE", 1.0)
+        self._arduino_gas_offset = _env_float("ARDUINO_GAS_OFFSET", 0.0)
+
+        # Direct RPi4 GPIO/I2C/SPI calibration parameters (env-overridable)
         self._relay_active_high = _env_bool("RELAY_ACTIVE_HIGH", False)
         self._door_lock_inverted = _env_bool("DOOR_LOCK_INVERTED", True)
         self._temp_offset = _env_float("DHT_TEMP_OFFSET", 0.0)
@@ -161,7 +179,14 @@ class HardwareManager:
         self._sim_motion_until = 0.0
         self._sim_door_open = False
 
-        # Real GPIO/I2C/SPI handles (populated only when on Pi with libraries installed)
+        # Arduino Serial state
+        self._serial_conn: Any = None
+        self._serial_thread: threading.Thread | None = None
+        self._serial_write_lock = threading.Lock()
+        self._arduino_motion = False
+        self._arduino_door_open = False
+
+        # Direct GPIO/I2C/SPI handles (used only when Arduino Serial is not active)
         self._gpio_relays: dict[str, Any] = {}
         self._pir_device: Any = None
         self._pir_init_time = time.monotonic()
@@ -182,7 +207,7 @@ class HardwareManager:
         self._relock_timer: threading.Timer | None = None
 
         if self._is_pi:
-            self._init_raspberry_pi_hardware()
+            self._init_hardware_backend()
         else:
             logger.info("HardwareManager initialized in SIMULATION mode")
 
@@ -190,6 +215,180 @@ class HardwareManager:
     def is_simulation(self) -> bool:
         """Return True when operating in software simulation mode."""
         return not self._is_pi
+
+    def _init_hardware_backend(self) -> None:
+        """Prefer Arduino Mega Serial bridge if attached; else use direct RPi4 GPIO."""
+        if self._init_arduino_serial():
+            return
+        self._init_raspberry_pi_hardware()
+
+    def _candidate_serial_ports(self) -> list[str]:
+        if self._arduino_port_override:
+            return [self._arduino_port_override]
+
+        candidates: list[str] = []
+        try:
+            import serial.tools.list_ports
+
+            for port_info in serial.tools.list_ports.comports():
+                desc = (
+                    f"{getattr(port_info, 'description', '')} "
+                    f"{getattr(port_info, 'manufacturer', '')} "
+                    f"{getattr(port_info, 'device', '')}"
+                ).lower()
+                if any(
+                    tok in desc
+                    for tok in ("arduino", "mega", "ch340", "cp210", "usb serial", "ttyacm", "ttyusb")
+                ):
+                    candidates.append(port_info.device)
+        except Exception:
+            pass
+
+        for default_path in ("/dev/ttyACM0", "/dev/ttyACM1", "/dev/ttyUSB0", "/dev/ttyUSB1"):
+            if default_path not in candidates and Path(default_path).exists():
+                candidates.append(default_path)
+
+        return candidates
+
+    def _init_arduino_serial(self) -> bool:
+        """Connect to the Arduino Mega USB Serial JSON bridge."""
+        try:
+            import serial
+        except ImportError:
+            if self._arduino_port_override:
+                logger.warning("pyserial not installed; cannot open %s", self._arduino_port_override)
+            return False
+
+        ports = self._candidate_serial_ports()
+        for port in ports:
+            try:
+                conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
+                self._serial_conn = conn
+                self._serial_thread = threading.Thread(
+                    target=self._arduino_serial_loop,
+                    name="arduino-serial-reader",
+                    daemon=True,
+                )
+                self._serial_thread.start()
+                logger.info(
+                    "HardwareManager connected to Arduino Mega Serial bridge on %s @ %d baud",
+                    port,
+                    self._arduino_baud,
+                )
+                return True
+            except Exception as exc:
+                logger.debug("Could not open serial port %s: %s", port, exc)
+
+        if self._arduino_port_override:
+            logger.warning(
+                "Configured ARDUINO_SERIAL_PORT=%s unavailable; trying RPi GPIO / simulation",
+                self._arduino_port_override,
+            )
+        return False
+
+    def _process_arduino_line(self, raw_line: str) -> bool:
+        """Parse, verify checksum, and apply one JSON line from Arduino Mega."""
+        line = raw_line.strip()
+        if not line.startswith("{"):
+            return False
+
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            return False
+
+        if not isinstance(payload, dict):
+            return False
+
+        try:
+            temp_f = float(payload["temp"])
+            hum_f = float(payload["hum"])
+            gas_i = int(payload["gas"])
+            pir_i = int(payload["pir"])
+        except (KeyError, TypeError, ValueError):
+            return False
+
+        if self._arduino_verify_sig:
+            if "sig" not in payload:
+                return False
+            try:
+                sig = int(payload["sig"])
+            except (TypeError, ValueError):
+                return False
+            expected_sig = (int(temp_f) + int(hum_f) + gas_i + pir_i) ^ _ARDUINO_SIG_KEY
+            if sig != expected_sig:
+                logger.warning(
+                    "Arduino telemetry checksum mismatch (got %s, expected %s)",
+                    sig,
+                    expected_sig,
+                )
+                return False
+
+        auth_status = str(payload.get("auth", "")).strip().upper()
+        rfid_uid = str(payload.get("rfid", "NONE")).strip().upper()
+        door_open = bool(payload.get("door_open", False))
+
+        with self._lock:
+            self._cached_temp = round(
+                max(-20.0, min(80.0, temp_f + self._temp_offset)), 1
+            )
+            self._cached_humidity = round(
+                max(0.0, min(100.0, hum_f + self._humidity_offset)), 1
+            )
+            self._cached_gas = round(
+                max(0.0, gas_i * self._arduino_gas_scale + self._arduino_gas_offset), 1
+            )
+            self._arduino_motion = bool(pir_i)
+            self._arduino_door_open = door_open
+
+            if auth_status == "UNLOCKED":
+                self._devices["door_lock"] = False
+            elif auth_status in {"LOCKED", "INTRUDER_ALERT"}:
+                self._devices["door_lock"] = True
+
+            if rfid_uid and rfid_uid != "NONE" and rfid_uid != self._last_rfid_uid:
+                self._last_rfid_uid = rfid_uid
+                if auth_status == "INTRUDER_ALERT":
+                    logger.warning("Arduino RFID intruder alert for UID=%s", rfid_uid)
+                else:
+                    logger.info("Arduino RFID scan UID=%s auth=%s", rfid_uid, auth_status)
+
+            # Mirror local Arduino fail-safe ventilation if gas > 450
+            if gas_i > 450:
+                self._devices[self._arduino_relay_device] = True
+
+        return True
+
+    def _arduino_serial_loop(self) -> None:
+        """Continuously read JSON telemetry frames from Arduino Mega over USB Serial."""
+        while not self._stop_event.is_set() and self._serial_conn is not None:
+            try:
+                raw = self._serial_conn.readline()
+                if not raw:
+                    continue
+                if isinstance(raw, (bytes, bytearray)):
+                    line = raw.decode("utf-8", errors="ignore")
+                else:
+                    line = str(raw)
+                self._process_arduino_line(line)
+            except Exception as exc:
+                if not self._stop_event.is_set():
+                    logger.debug("Arduino serial read error: %s", exc)
+                    self._stop_event.wait(0.2)
+
+    def _send_arduino_command(self, cmd: str) -> None:
+        """Write a newline-terminated command to Arduino Mega safely."""
+        conn = self._serial_conn
+        if conn is None:
+            return
+        with self._serial_write_lock:
+            try:
+                conn.write(f"{cmd}\n".encode("utf-8"))
+                flush = getattr(conn, "flush", None)
+                if callable(flush):
+                    flush()
+            except Exception as exc:
+                logger.warning("Failed to send command %r to Arduino: %s", cmd, exc)
 
     def _relay_coil_state(self, device_id: str, logical_state: bool) -> bool:
         """Translate logical device state into physical relay coil excitation.
@@ -203,7 +402,7 @@ class HardwareManager:
         return logical_state
 
     def _init_raspberry_pi_hardware(self) -> None:
-        """Initialize GPIO/I2C/SPI drivers; fall back to simulation if unavailable."""
+        """Initialize direct RPi4 GPIO/I2C/SPI drivers; fall back to simulation if unavailable."""
         try:
             import gpiozero
 
@@ -213,7 +412,7 @@ class HardwareManager:
             DigitalInputDevice = getattr(gpiozero, "DigitalInputDevice", Button)
         except ImportError:
             logger.warning(
-                "gpiozero not installed on ARM host; falling back to simulation mode"
+                "gpiozero not installed on ARM host (and no Arduino Serial found); falling back to simulation mode"
             )
             self._is_pi = False
             return
@@ -309,7 +508,7 @@ class HardwareManager:
         except Exception as exc:
             logger.info("RFID RC522 driver unavailable (%s); RFID access disabled", exc)
 
-        logger.info("HardwareManager initialized in RASPBERRY PI mode")
+        logger.info("HardwareManager initialized in RASPBERRY PI GPIO mode")
 
     def _gas_volts_to_ppm(self, volts: float) -> float:
         """Convert analog gas sensor voltage to calibrated ppm-equivalent index."""
@@ -471,7 +670,16 @@ class HardwareManager:
         self._sim_gas = round(max(50.0, min(950.0, self._sim_gas)), 1)
 
     def _read_pi_sensors(self) -> dict[str, float | bool]:
-        """Read physical Raspberry Pi sensors with safe error guards and calibration."""
+        """Read physical sensors (Arduino Serial bridge or direct RPi4 GPIO)."""
+        if self._serial_conn is not None:
+            return {
+                "temperature": self._cached_temp,
+                "humidity": self._cached_humidity,
+                "gas_level": self._cached_gas,
+                "motion_detected": self._arduino_motion,
+                "door_open": self._arduino_door_open,
+            }
+
         now = time.monotonic()
         # DHT11 hardware allows max ~1 read every 2 seconds
         if self._dht_device is not None and (now - self._last_dht_read) >= _DHT_MIN_INTERVAL_SEC:
@@ -549,14 +757,20 @@ class HardwareManager:
             return dict(self._devices)
 
     def set_device(self, device_id: str, state: bool) -> dict[str, bool]:
-        """Set a logical actuator state and drive GPIO if in Raspberry Pi mode."""
+        """Set a logical actuator state and drive Arduino Serial or RPi GPIO."""
         if device_id not in LOGICAL_DEVICE_IDS:
             raise ValueError(f"Unknown logical device_id: {device_id}")
 
         with self._lock:
             target_state = bool(state)
             self._devices[device_id] = target_state
-            if self._is_pi and device_id in self._gpio_relays:
+
+            if self._is_pi and self._serial_conn is not None:
+                if device_id == self._arduino_relay_device:
+                    self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
+                elif device_id == "door_lock":
+                    self._send_arduino_command("LOCK" if target_state else "UNLOCK")
+            elif self._is_pi and device_id in self._gpio_relays:
                 relay = self._gpio_relays[device_id]
                 if self._relay_coil_state(device_id, target_state):
                     relay.on()
@@ -596,6 +810,14 @@ class HardwareManager:
             self._relock_timer.cancel()
             self._relock_timer = None
         self._rfid_thread = None
+        self._serial_thread = None
+
+        if self._serial_conn is not None:
+            try:
+                self._serial_conn.close()
+            except Exception:
+                pass
+            self._serial_conn = None
 
         for dev in self._gpio_relays.values():
             try:
@@ -646,9 +868,9 @@ class HardwareManager:
     def close(self) -> None:
         """Release underlying hardware resources."""
         self._stop_event.set()
-        rfid_thread = self._rfid_thread
-        if rfid_thread is not None and rfid_thread.is_alive():
-            rfid_thread.join(timeout=1.0)
+        for thread in (self._serial_thread, self._rfid_thread):
+            if thread is not None and thread.is_alive():
+                thread.join(timeout=1.0)
         with self._lock:
             if self._is_pi:
                 self._cleanup_gpio()

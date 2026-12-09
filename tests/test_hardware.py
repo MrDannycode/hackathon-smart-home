@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 import types
@@ -128,6 +129,65 @@ class _FakeMFRC522:
 
     def close(self) -> None:
         self.closed = True
+
+
+class _FakeSerial:
+    def __init__(self, port: str, baudrate: int = 115200, timeout: float = 1.0) -> None:
+        self.port = port
+        self.baudrate = baudrate
+        self.timeout = timeout
+        self.lines: list[bytes] = []
+        self.written: list[bytes] = []
+        self.closed = False
+
+    def readline(self) -> bytes:
+        if self.lines:
+            return self.lines.pop(0)
+        time.sleep(0.02)
+        return b""
+
+    def write(self, data: bytes) -> int:
+        self.written.append(data)
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def _install_fake_serial_module(
+    monkeypatch: pytest.MonkeyPatch, port: str = "/dev/ttyACM0"
+) -> dict[str, object]:
+    created: dict[str, object] = {}
+
+    serial_mod = types.ModuleType("serial")
+    tools_mod = types.ModuleType("serial.tools")
+    list_ports_mod = types.ModuleType("serial.tools.list_ports")
+
+    def _serial_factory(p: str, baudrate: int = 115200, timeout: float = 1.0) -> _FakeSerial:
+        inst = _FakeSerial(p, baudrate=baudrate, timeout=timeout)
+        created["serial"] = inst
+        return inst
+
+    def _comports() -> list[object]:
+        port_info = types.SimpleNamespace(
+            device=port,
+            description="Arduino Mega 2560",
+            manufacturer="Arduino LLC",
+        )
+        return [port_info]
+
+    serial_mod.Serial = _serial_factory  # type: ignore[attr-defined]
+    list_ports_mod.comports = _comports  # type: ignore[attr-defined]
+    tools_mod.list_ports = list_ports_mod  # type: ignore[attr-defined]
+    serial_mod.tools = tools_mod  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "serial", serial_mod)
+    monkeypatch.setitem(sys.modules, "serial.tools", tools_mod)
+    monkeypatch.setitem(sys.modules, "serial.tools.list_ports", list_ports_mod)
+    return created
 
 
 def _install_fake_pi_modules(monkeypatch: pytest.MonkeyPatch, *, include_smbus: bool = True) -> dict[str, object]:
@@ -384,6 +444,91 @@ def test_rpi_falls_back_to_simulation_when_gpiozero_missing(monkeypatch: pytest.
         }
     finally:
         hw.close()
+
+
+def test_arduino_mega_serial_bridge_checksum_commands_and_rfid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = _install_fake_serial_module(monkeypatch, port="/dev/ttyACM0")
+    monkeypatch.setenv("ARDUINO_SERIAL_PORT", "/dev/ttyACM0")
+
+    hw = HardwareManager()
+    try:
+        assert hw.is_simulation is False
+        assert hw._serial_thread is not None
+        # Pause background serial thread for deterministic frame testing
+        hw._stop_event.set()
+        hw._serial_thread.join(timeout=1.0)
+
+        ser: _FakeSerial = created["serial"]  # type: ignore[assignment]
+        assert ser.port == "/dev/ttyACM0"
+        assert ser.baudrate == 115200
+
+        # Valid telemetry frame with sig = (24 + 51 + 140 + 1) ^ 0x5A
+        sig_ok = (24 + 51 + 140 + 1) ^ 0x5A
+        frame_ok = json.dumps(
+            {
+                "temp": 24.5,
+                "hum": 51.0,
+                "gas": 140,
+                "pir": 1,
+                "rfid": "A1B2C3D4",
+                "auth": "UNLOCKED",
+                "sig": sig_ok,
+            }
+        )
+        assert hw._process_arduino_line(frame_ok) is True
+        sensors = hw.read_sensors()
+        assert sensors == {
+            "temperature": 24.5,
+            "humidity": 51.0,
+            "gas_level": 140.0,
+            "motion_detected": True,
+            "door_open": False,
+        }
+        assert hw.get_devices()["door_lock"] is False
+
+        # Tampered/corrupted checksum frame must be dropped
+        frame_bad = json.dumps(
+            {
+                "temp": 49.0,
+                "hum": 10.0,
+                "gas": 999,
+                "pir": 0,
+                "rfid": "NONE",
+                "auth": "LOCKED",
+                "sig": 0,
+            }
+        )
+        assert hw._process_arduino_line(frame_bad) is False
+        assert hw.read_sensors()["temperature"] == 24.5
+
+        # Critical gas > 450 mirrors local Arduino fail-safe relay activation
+        sig_gas = (25 + 50 + 520 + 0) ^ 0x5A
+        frame_gas = json.dumps(
+            {
+                "temp": 25.0,
+                "hum": 50.0,
+                "gas": 520,
+                "pir": 0,
+                "rfid": "DEADBEEF",
+                "auth": "INTRUDER_ALERT",
+                "sig": sig_gas,
+            }
+        )
+        assert hw._process_arduino_line(frame_gas) is True
+        assert hw.read_sensors()["gas_level"] == 520.0
+        assert hw.get_devices()["fan_relay"] is True
+        assert hw.get_devices()["door_lock"] is True
+
+        # Outgoing commands to Arduino Mega
+        hw.set_device("fan_relay", True)
+        hw.set_device("fan_relay", False)
+        hw.set_device("door_lock", True)
+        assert ser.written == [b"RELAY_ON\n", b"RELAY_OFF\n", b"LOCK\n"]
+    finally:
+        hw.close()
+        assert ser.closed is True
 
 
 def test_camera_manager_synthetic_and_snapshot(tmp_path: Path) -> None:
