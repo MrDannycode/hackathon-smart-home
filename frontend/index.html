@@ -12,7 +12,6 @@
 <body class="bg-slate-950 text-slate-100 antialiased overflow-x-hidden">
   <div
     x-data="smartHomeApp()"
-    x-init="init()"
     class="kiosk-frame min-h-screen flex flex-col justify-between bg-slate-950 text-slate-100"
   >
     <!-- Top Header Bar -->
@@ -109,6 +108,7 @@
       <section x-show="activeTab === 'dashboard'" class="h-full grid grid-cols-1 sm:grid-cols-12 gap-2.5">
         <!-- Left Column: Sensors + Actuators -->
         <div class="sm:col-span-7 flex flex-col gap-2.5 min-w-0">
+          <div class="text-[11px] text-amber-300" x-show="arduinoDisconnected" x-cloak>Arduino deconectat</div>
           <!-- Sensor Cards (3 metrics) -->
           <div class="grid grid-cols-3 gap-2">
             <!-- Temperature -->
@@ -117,12 +117,12 @@
                 <span>Temp</span>
                 <span
                   class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                  :class="sensors.temperature > 28 ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/15 text-sky-300'"
-                  x-text="sensors.temperature > 28 ? 'Warm' : 'OK'"
+                  :class="sensorValue('temperature') > 28 ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/15 text-sky-300'"
+                  x-text="sensorValue('temperature') == null ? '--' : (sensorValue('temperature') > 28 ? 'Warm' : 'OK')"
                 ></span>
               </div>
               <div class="mt-1 flex items-baseline gap-0.5">
-                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="Number(sensors.temperature).toFixed(1)"></span>
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('temperature')"></span>
                 <span class="text-xs text-slate-400">°C</span>
               </div>
             </div>
@@ -134,7 +134,7 @@
                 <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300">RH</span>
               </div>
               <div class="mt-1 flex items-baseline gap-0.5">
-                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="Number(sensors.humidity).toFixed(1)"></span>
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('humidity')"></span>
                 <span class="text-xs text-slate-400">%</span>
               </div>
             </div>
@@ -145,12 +145,12 @@
                 <span>Air / Gas</span>
                 <span
                   class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                  :class="sensors.gas_level > 300 ? 'bg-rose-500/25 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'"
-                  x-text="sensors.gas_level > 300 ? 'Alert' : 'Clean'"
+                  :class="sensorValue('gas_level') > 300 ? 'bg-rose-500/25 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'"
+                  x-text="sensorValue('gas_level') == null ? '--' : (sensorValue('gas_level') > 300 ? 'Alert' : 'Clean')"
                 ></span>
               </div>
               <div class="mt-1 flex items-baseline gap-0.5">
-                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="Math.round(sensors.gas_level)"></span>
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('gas_level', 0)"></span>
                 <span class="text-xs text-slate-400">ppm</span>
               </div>
             </div>
@@ -160,24 +160,24 @@
           <div class="grid grid-cols-2 gap-2">
             <div
               class="rounded-xl px-3 py-2 border flex items-center justify-between text-xs font-semibold"
-              :class="sensors.motion_detected ? 'bg-amber-500/15 border-amber-500/40 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
+              :class="sensorValue('motion_detected') ? 'bg-amber-500/15 border-amber-500/40 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
             >
-              <span>PIR / Cam Motion</span>
+              <span>PIR Motion</span>
               <span
                 class="px-2 py-0.5 rounded-full text-[11px]"
-                :class="sensors.motion_detected ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'"
-                x-text="sensors.motion_detected ? 'DETECTED' : 'Clear'"
+                :class="sensorValue('motion_detected') ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'"
+                x-text="sensorValue('motion_detected') == null ? '--' : (sensorValue('motion_detected') ? 'DETECTED' : 'Clear')"
               ></span>
             </div>
             <div
               class="rounded-xl px-3 py-2 border flex items-center justify-between text-xs font-semibold"
-              :class="sensors.door_open ? 'bg-rose-500/15 border-rose-500/40 text-rose-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
+              :class="sensorValue('door_open') ? 'bg-rose-500/15 border-rose-500/40 text-rose-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
             >
               <span>Front Door Sensor</span>
               <span
                 class="px-2 py-0.5 rounded-full text-[11px]"
-                :class="sensors.door_open ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400'"
-                x-text="sensors.door_open ? 'OPEN' : 'Closed'"
+                :class="sensorValue('door_open') ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400'"
+                x-text="sensorValue('door_open') == null ? '--' : (sensorValue('door_open') ? 'OPEN' : 'Closed')"
               ></span>
             </div>
           </div>

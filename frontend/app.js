@@ -24,18 +24,23 @@ function smartHomeApp() {
     ws: null,
     wsReconnectTimer: null,
     videoStreamKey: Date.now(),
+    sensorTimer: null,
+    clockTimer: null,
 
     // System state synced from backend SystemSnapshot
     mode: "home",
     alarmActive: false,
     hardwareMode: "simulation",
     cameraBackend: "synthetic",
+    sensorConnection: { source: "unavailable", telemetry_age_seconds: null, sensor_age_seconds: {} },
+    sensorReceivedAt: null,
+    sensorNow: performance.now(),
     sensors: {
-      temperature: 0.0,
-      humidity: 0.0,
-      gas_level: 0.0,
-      motion_detected: false,
-      door_open: false,
+      temperature: null,
+      humidity: null,
+      gas_level: null,
+      motion_detected: null,
+      door_open: null,
     },
     devices: {
       living_light: false,
@@ -55,8 +60,35 @@ function smartHomeApp() {
 
     async init() {
       this.updateClock();
-      setInterval(() => this.updateClock(), 1000);
+      this.clockTimer = setInterval(() => this.updateClock(), 1000);
+      this.sensorTimer = setInterval(() => { this.sensorNow = performance.now(); }, 100);
       await this.checkAuthAndConnect();
+    },
+
+    destroy() {
+      clearInterval(this.sensorTimer);
+      clearInterval(this.clockTimer);
+      this.disconnectWebSocket();
+    },
+
+    sensorAge(age) {
+      if (age === null || age === undefined || this.sensorReceivedAt === null) return Infinity;
+      return age + Math.max(0, this.sensorNow - this.sensorReceivedAt) / 1000;
+    },
+
+    get arduinoDisconnected() {
+      return this.sensorConnection.source !== "gpio" &&
+        this.sensorAge(this.sensorConnection.telemetry_age_seconds) >= 2;
+    },
+
+    sensorValue(name) {
+      const age = this.sensorConnection.sensor_age_seconds[name];
+      return this.sensorAge(age) >= 5 ? null : this.sensors[name];
+    },
+
+    sensorNumber(name, decimals = 1) {
+      const value = this.sensorValue(name);
+      return typeof value === "number" && Number.isFinite(value) ? value.toFixed(decimals) : "--";
     },
 
     updateClock() {
@@ -165,6 +197,11 @@ function smartHomeApp() {
       this.hardwareMode = snap.hardware_mode || "simulation";
       this.cameraBackend = snap.camera_backend || "synthetic";
       if (snap.sensors) this.sensors = { ...this.sensors, ...snap.sensors };
+      if (snap.sensor_connection) {
+        this.sensorConnection = snap.sensor_connection;
+        this.sensorReceivedAt = performance.now();
+        this.sensorNow = this.sensorReceivedAt;
+      }
       if (snap.devices) this.devices = { ...this.devices, ...snap.devices };
       if (Array.isArray(snap.rules)) this.rules = snap.rules;
       if (Array.isArray(snap.recent_events)) this.events = snap.recent_events;

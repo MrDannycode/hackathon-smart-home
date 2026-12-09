@@ -1,0 +1,57 @@
+# SmartHome Mega — citiri reale
+
+Deschide `SmartHomeMega.ino` în Arduino IDE. Selectează **Arduino Mega or Mega
+2560 / ATmega2560**, portul plăcii și apasă **Verify**, apoi **Upload**.
+Bibliotecile necesare sunt **MFRC522**, **DHT sensor library by Adafruit** și
+dependența **Adafruit Unified Sensor**. Serial: **115200 baud**.
+Închide Serial Monitor înainte să pornești backendul: ambele folosesc același port.
+
+## Conexiuni păstrate din varianta Daniel
+
+| Componentă | Conexiune Mega |
+| --- | --- |
+| DHT11 DATA | D2 |
+| PIR OUT | D3 |
+| Releu încuietoare | D4 |
+| Gaz AO | A0 |
+| RC522 SDA/SS | D48 |
+| RC522 RST | D49 |
+| RC522 SPI | MOSI D51, MISO D50, SCK D52 |
+
+RC522 folosește alimentare și semnale de 3,3 V; adaptează nivelurile semnalelor
+Mega către RC522 conform modulului folosit. D53 este menținut ca ieșire pentru
+funcționarea SPI în mod master.
+
+UID-urile autorizate rămân `D32CB70C` și `23FF7CFA`.
+Releul păstrează polaritatea din programul original: HIGH deblochează,
+LOW încuie. Cardul autorizat deblochează; după îndepărtarea lui, reîncuierea
+are loc după 10 secunde. Comenzile `LOCK` și `UNLOCK` sunt păstrate.
+
+## Citiri și conexiune
+
+- Telemetria este trimisă la 500 ms, independent de citirea DHT11 la 2 secunde.
+- Temperatura și umiditatea sunt marcate valide numai după o citire DHT reușită.
+  `climate_age_ms` este timpul de la ultima citire reală, nu de la ultima transmisie.
+- După o citire DHT ratată se păstrează ultima citire reală maximum 5 secunde.
+  Dacă nu există o citire reușită, valorile numerice de transport sunt marcate
+  invalide și interfața afișează `--`.
+- Backendul actualizat afișează „Arduino deconectat” după 2 secunde fără
+  telemetrie validă și înlocuiește citirile cu `--` după 5 secunde.
+- Evenimentele RFID nu țin loc de telemetrie a senzorilor.
+- Gazul este citirea analogică AO, în unități ADC (0–1023), nu o măsurătoare ppm
+  calibrată. O intrare analogică liberă și un PIR deconectat nu pot fi
+  identificate sigur doar prin citirea pinului; validitatea lor presupune cablare corectă.
+
+## Contactul fizic al ușii
+
+Contactul nu era configurat în sketch-ul original, deci `DOOR_CONTACT_PIN`
+este implicit `-1`, iar câmpul `door_open` nu este trimis. Interfața afișează `--`.
+Starea încuietorii RFID nu este folosită pentru a deduce dacă ușa este deschisă.
+
+Dacă există un contact magnetic, setează `DOOR_CONTACT_PIN` la intrarea lui
+reală. Sketch-ul presupune contact între acea intrare și GND când ușa este
+închisă, folosind `INPUT_PULLUP`: LOW = închisă, HIGH = deschisă.
+
+Nu este necesară o bibliotecă ArduinoJson. Formatul existent și checksum-ul
+pentru `temp`, `hum`, `gas`, `pir` sunt păstrate, cu câmpurile suplimentare
+`temp_valid`, `hum_valid`, `climate_age_ms` și, opțional, `door_open`.

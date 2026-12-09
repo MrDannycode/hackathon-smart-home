@@ -59,9 +59,7 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
     camera: CameraManager = app.state.camera
     db: Database = app.state.db
 
-    sensors_raw = hardware.read_sensors()
-    # Combine PIR motion and camera motion cleanly for UI visibility
-    sensors_raw["motion_detected"] = bool(sensors_raw["motion_detected"]) or camera.check_motion()
+    sensors_raw, sensor_connection = hardware.get_real_sensor_state()
     devices_raw = hardware.get_devices()
 
     return SystemSnapshot(
@@ -71,6 +69,7 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
         hardware_mode="simulation" if hardware.is_simulation else "raspberry_pi",
         camera_backend=camera.backend_name,
         sensors=SensorReadings(**sensors_raw),
+        sensor_connection=sensor_connection,
         devices=DeviceStates(**devices_raw),
         rules=db.list_rules(),
         recent_events=db.list_events(limit=25),

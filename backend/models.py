@@ -13,11 +13,18 @@ SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "rese
 
 
 class SensorReadings(BaseModel):
-    temperature: float
-    humidity: float
-    gas_level: float
-    motion_detected: bool
-    door_open: bool
+    temperature: float | None
+    humidity: float | None
+    gas_level: float | None
+    motion_detected: bool | None
+    door_open: bool | None
+
+
+class SensorConnection(BaseModel):
+    source: Literal["arduino", "gpio", "unavailable"]
+    connected: bool
+    telemetry_age_seconds: float | None
+    sensor_age_seconds: dict[str, float | None]
 
 
 class DeviceStates(BaseModel):
@@ -54,6 +61,7 @@ class SystemSnapshot(BaseModel):
     hardware_mode: Literal["simulation", "raspberry_pi"]
     camera_backend: str
     sensors: SensorReadings
+    sensor_connection: SensorConnection
     devices: DeviceStates
     rules: list[AutomationRule]
     recent_events: list[SecurityEvent]

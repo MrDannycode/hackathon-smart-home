@@ -131,6 +131,10 @@ class HardwareManager:
 
     def __init__(self, simulation_mode: bool | None = None) -> None:
         self._lock = threading.RLock()
+        # Only successful physical readings may populate the sensor UI.
+        self._real_values: dict[str, float | bool] = {}
+        self._real_read_at: dict[str, float] = {}
+        self._last_telemetry_at: float | None = None
         self._arduino_port_override = os.getenv("ARDUINO_SERIAL_PORT", "").strip()
         if simulation_mode is None:
             self._is_pi = detect_raspberry_pi() or bool(self._arduino_port_override)
@@ -181,6 +185,7 @@ class HardwareManager:
 
         # Arduino Serial state
         self._serial_conn: Any = None
+        self._arduino_active = False
         self._serial_thread: threading.Thread | None = None
         self._serial_write_lock = threading.Lock()
         self._arduino_motion = False
@@ -208,6 +213,8 @@ class HardwareManager:
 
         if self._is_pi:
             self._init_hardware_backend()
+        elif simulation_mode is None and self._init_arduino_serial():
+            self._is_pi = True
         else:
             logger.info("HardwareManager initialized in SIMULATION mode")
 
@@ -219,6 +226,17 @@ class HardwareManager:
     def _init_hardware_backend(self) -> None:
         """Prefer Arduino Mega Serial bridge if attached; else use direct RPi4 GPIO."""
         if self._init_arduino_serial():
+            return
+        if self._arduino_port_override:
+            # A configured bridge may be unplugged at startup. Retry it instead
+            # of replacing its unavailable readings with GPIO/simulation data.
+            self._arduino_active = True
+            self._serial_thread = threading.Thread(
+                target=self._arduino_serial_loop,
+                name="arduino-serial-reader",
+                daemon=True,
+            )
+            self._serial_thread.start()
             return
         self._init_raspberry_pi_hardware()
 
@@ -264,6 +282,7 @@ class HardwareManager:
             try:
                 conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
                 self._serial_conn = conn
+                self._arduino_active = True
                 self._serial_thread = threading.Thread(
                     target=self._arduino_serial_loop,
                     name="arduino-serial-reader",
@@ -336,6 +355,9 @@ class HardwareManager:
         except (KeyError, TypeError, ValueError):
             return False
 
+        if not math.isfinite(temp_f) or not math.isfinite(hum_f) or pir_i not in (0, 1):
+            return False
+
         if self._arduino_verify_sig:
             if "sig" not in payload:
                 return False
@@ -352,7 +374,7 @@ class HardwareManager:
                 )
                 return False
 
-        door_open = bool(payload.get("door_open", False))
+        door_open = payload.get("door_open")
 
         with self._lock:
             self._cached_temp = round(
@@ -365,7 +387,29 @@ class HardwareManager:
                 max(0.0, gas_i * self._arduino_gas_scale + self._arduino_gas_offset), 1
             )
             self._arduino_motion = bool(pir_i)
-            self._arduino_door_open = door_open
+            self._arduino_door_open = bool(door_open)
+
+            now = time.monotonic()
+            self._last_telemetry_at = now
+            physical = {"motion_detected": bool(pir_i)}
+            if gas_i >= 0:
+                physical["gas_level"] = self._cached_gas
+            if isinstance(door_open, bool):
+                physical["door_open"] = door_open
+            for name, value in physical.items():
+                self._real_values[name] = value
+                self._real_read_at[name] = now
+            # Legacy firmware sends fallback climate numbers as ordinary data.
+            # Require validity and sample age so repeats cannot revive old samples.
+            climate_age_ms = payload.get("climate_age_ms")
+            if isinstance(climate_age_ms, (int, float)) and not isinstance(climate_age_ms, bool) and 0 <= climate_age_ms < 5000:
+                for name, flag, value, valid in (
+                    ("temperature", "temp_valid", self._cached_temp, -20 <= temp_f <= 80),
+                    ("humidity", "hum_valid", self._cached_humidity, 0 <= hum_f <= 100),
+                ):
+                    if payload.get(flag) is True and valid:
+                        self._real_values[name] = value
+                        self._real_read_at[name] = now - climate_age_ms / 1000.0
 
             self._apply_arduino_access(payload)
 
@@ -377,8 +421,20 @@ class HardwareManager:
 
     def _arduino_serial_loop(self) -> None:
         """Continuously read JSON telemetry frames from Arduino Mega over USB Serial."""
-        while not self._stop_event.is_set() and self._serial_conn is not None:
+        while not self._stop_event.is_set():
             try:
+                if self._serial_conn is None:
+                    import serial
+
+                    for port in self._candidate_serial_ports():
+                        try:
+                            self._serial_conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
+                            break
+                        except Exception:
+                            continue
+                    if self._serial_conn is None:
+                        self._stop_event.wait(1.0)
+                        continue
                 raw = self._serial_conn.readline()
                 if not raw:
                     continue
@@ -390,7 +446,14 @@ class HardwareManager:
             except Exception as exc:
                 if not self._stop_event.is_set():
                     logger.debug("Arduino serial read error: %s", exc)
-                    self._stop_event.wait(0.2)
+                    conn = self._serial_conn
+                    self._serial_conn = None
+                    try:
+                        if conn is not None:
+                            conn.close()
+                    except Exception:
+                        pass
+                    self._stop_event.wait(1.0)
 
     def _send_arduino_command(self, cmd: str) -> None:
         """Write a newline-terminated command to Arduino Mega safely."""
@@ -555,6 +618,8 @@ class HardwareManager:
                         raw -= 65536
                     volts = (max(0, raw) / 32767.0) * 4.096
                 adc_ppm = self._gas_volts_to_ppm(volts)
+                self._real_values["gas_level"] = adc_ppm
+                self._real_read_at["gas_level"] = time.monotonic()
             except Exception as exc:
                 logger.debug("Gas I2C ADC read error: %s", exc)
 
@@ -687,7 +752,7 @@ class HardwareManager:
 
     def _read_pi_sensors(self) -> dict[str, float | bool]:
         """Read physical sensors (Arduino Serial bridge or direct RPi4 GPIO)."""
-        if self._serial_conn is not None:
+        if self._arduino_active:
             return {
                 "temperature": self._cached_temp,
                 "humidity": self._cached_humidity,
@@ -716,6 +781,9 @@ class HardwareManager:
                         self._cached_humidity = round(
                             max(20.0, min(90.0, h_f + self._humidity_offset)), 1
                         )
+                        for name, value in (("temperature", self._cached_temp), ("humidity", self._cached_humidity)):
+                            self._real_values[name] = value
+                            self._real_read_at[name] = now
             except RuntimeError:
                 pass  # Normal transient checksum miss on DHT11 sensors
             except Exception as exc:
@@ -743,6 +811,13 @@ class HardwareManager:
         # Normally-closed magnetic reed switch: pressed = closed, released = open
         door_open = not bool(self._door_device.is_pressed) if self._door_device else False
 
+        if self._pir_device is not None and (now - self._pir_init_time) >= self._pir_warmup_sec:
+            self._real_values["motion_detected"] = motion
+            self._real_read_at["motion_detected"] = now
+        if self._door_device is not None:
+            self._real_values["door_open"] = door_open
+            self._real_read_at["door_open"] = now
+
         return {
             "temperature": self._cached_temp,
             "humidity": self._cached_humidity,
@@ -765,6 +840,27 @@ class HardwareManager:
                 "gas_level": self._sim_gas,
                 "motion_detected": motion,
                 "door_open": self._sim_door_open,
+            }
+
+    def get_real_sensor_state(self) -> tuple[dict[str, float | bool | None], dict[str, Any]]:
+        """Physical readings only; retain for 5s, report Arduino silence at 2s.
+
+        RFID events and invalid packets never refresh telemetry freshness.
+        Digital gas threshold inputs cannot supply a numeric gas measurement.
+        """
+        with self._lock:
+            self.read_sensors()
+            now = time.monotonic()
+            names = ("temperature", "humidity", "gas_level", "motion_detected", "door_open")
+            ages = {name: max(0.0, now - self._real_read_at[name]) if name in self._real_read_at else None for name in names}
+            values = {name: self._real_values.get(name) if ages[name] is not None and ages[name] < 5.0 else None for name in names}
+            age = max(0.0, now - self._last_telemetry_at) if self._last_telemetry_at is not None else None
+            source = "arduino" if self._arduino_active or self._arduino_port_override else ("gpio" if self._is_pi else "unavailable")
+            return values, {
+                "source": source,
+                "connected": source == "arduino" and age is not None and age < 2.0,
+                "telemetry_age_seconds": age,
+                "sensor_age_seconds": ages,
             }
 
     def get_devices(self) -> dict[str, bool]:
