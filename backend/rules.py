@@ -2,13 +2,86 @@
 
 from __future__ import annotations
 
+import json
+import logging
+import os
 import time
+from collections import deque
+from contextlib import closing
+from http.client import HTTPException, HTTPSConnection
+from threading import Lock, Thread
 from typing import Callable
+from urllib.parse import quote
 
 from backend.database import Database
 from backend.models import AutomationRule, SecurityEvent, SystemMode
 from hardware.camera import CameraManager
 from hardware.sensors import HardwareManager
+
+
+logger = logging.getLogger(__name__)
+
+
+class _TelegramNotifier:
+    """Deliver critical alerts from a bounded, in-memory queue."""
+
+    def __init__(self, token: str, chat_id: str) -> None:
+        self._path = f"/bot{quote(token, safe=':')}/sendMessage"
+        self._chat_id: int | str
+        try:
+            self._chat_id = int(chat_id)
+        except ValueError:
+            self._chat_id = chat_id
+        self._pending: deque[SecurityEvent] = deque()
+        self._lock = Lock()
+        self._running = False
+
+    def enqueue(self, event: SecurityEvent) -> None:
+        with self._lock:
+            if len(self._pending) >= 16:
+                logger.warning("Telegram queue full for event %d", event.id)
+                return
+            if not self._running:
+                try:
+                    Thread(target=self._deliver, name="telegram-alerts", daemon=True).start()
+                except RuntimeError:
+                    logger.warning("Could not start Telegram delivery for event %d", event.id)
+                    return
+                self._running = True
+            self._pending.append(event)
+
+    def _deliver(self) -> None:
+        while True:
+            with self._lock:
+                if not self._pending:
+                    self._running = False
+                    return
+                event = self._pending.popleft()
+
+            body = json.dumps({
+                "chat_id": self._chat_id,
+                "text": (
+                    f"SmartHome | Alertă critică #{event.id}\n"
+                    f"{event.message}\nMod: {event.mode_at_event}\n{event.timestamp}"
+                ),
+            }).encode("utf-8")
+            try:
+                with closing(HTTPSConnection("api.telegram.org", timeout=5.0)) as connection:
+                    connection.request(
+                        "POST", self._path, body=body, headers={"Content-Type": "application/json"},
+                    )
+                    with connection.getresponse() as response:
+                        if response.status != 200:
+                            logger.warning(
+                                "Telegram returned HTTP %d for event %d", response.status, event.id,
+                            )
+                        else:
+                            reply = json.loads(response.read(64 * 1024))
+                            if not isinstance(reply, dict) or reply.get("ok") is not True:
+                                logger.warning("Telegram rejected event %d", event.id)
+            except (OSError, HTTPException, ValueError):
+                # HTTP exception text can include the token-bearing request path.
+                logger.warning("Telegram delivery failed for event %d", event.id)
 
 
 class RulesEngine:
@@ -27,6 +100,9 @@ class RulesEngine:
         self._gas_ventilation_active = False
         self._gas_below_since: float | None = None
         self._temperature_fan_requested = False
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "9252283784:AAFrnzQyKX6AU2B55ETtLs_2STIpIh29_m4").strip()
+        chat_id = os.getenv("TELEGRAM_CHAT_ID", "3").strip()
+        self._telegram = _TelegramNotifier(token, chat_id) if token and chat_id else None
 
     def manual_hallway_control(self, state: bool) -> None:
         now = time.monotonic()
@@ -200,5 +276,10 @@ class RulesEngine:
         event = self._evaluate_hallway(mode, devices, any_motion, motion_inputs_available, rules_by_id, motion_source)
         if event is not None:
             created_events.append(event)
+
+        if self._telegram is not None:
+            for event in created_events:
+                if event.severity == "critical":
+                    self._telegram.enqueue(event)
 
         return created_events
