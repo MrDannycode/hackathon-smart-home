@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="ro" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SmartHome Hub — Kiosk & Remote Control</title>
+  <title>SeniorCare Guard — SmartHome Hub Kiosk</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310b981' stroke-width='2'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M12 3l7 3v5c0 4.8-3 8.8-7 10-4-1.2-7-5.2-7-10V6l7-3z'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="/vendor/tailwind.min.js"></script>
   <script defer src="/vendor/alpine.min.js"></script>
@@ -15,22 +16,21 @@
     class="kiosk-frame min-h-screen flex flex-col justify-between bg-slate-950 text-slate-100"
   >
     <!-- Top Header Bar -->
-    <header class="bg-slate-900/95 border-b border-slate-800 px-2.5 py-1.5 sm:px-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
-      <!-- Brand + Live Connection -->
-      <div class="flex items-center gap-2">
-        <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+    <header class="bg-slate-900/95 border-b border-slate-800 px-2.5 py-1 flex items-center justify-between gap-2 shrink-0 min-h-[48px]">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z" />
           </svg>
         </div>
-        <div class="leading-tight">
+        <div class="leading-tight min-w-0">
           <div class="flex items-center gap-1.5">
-            <span class="font-bold text-sm tracking-tight text-white">SmartHome</span>
+            <span class="font-extrabold text-sm tracking-tight text-white truncate">Smart Home &amp; Care Kiosk</span>
             <span
-              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold uppercase"
-              :class="wsConnected ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0"
+              :class="wsConnected ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' : 'bg-amber-500/20 text-amber-300 border border-amber-400/40'"
             >
-              <span class="w-1.5 h-1.5 rounded-full" :class="wsConnected ? 'bg-emerald-400' : 'bg-amber-400'"></span>
+              <span class="w-1.5 h-1.5 rounded-full" :class="wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'"></span>
               <span x-text="wsConnected ? 'Live' : 'Sync'"></span>
             </span>
           </div>
@@ -43,64 +43,50 @@
         </div>
       </div>
 
-      <!-- System Modes (Scenes): Home / Away / Night -->
-      <div class="flex items-center gap-1.5" role="group" aria-label="System Modes">
+      <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          @click="setMode('home')"
-          class="touch-target px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 border"
-          :class="mode === 'home' ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800'"
+          @click="triggerSOS()"
+          class="touch-target btn-tactile px-3.5 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 border-2 border-rose-300 text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-1 shadow-lg shadow-rose-600/30"
+          :class="sosActive ? 'alarm-pulse' : ''"
         >
-          <span>Acasă</span>
-        </button>
-        <button
-          type="button"
-          @click="setMode('away')"
-          class="touch-target px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 border"
-          :class="mode === 'away' ? 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/25' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800'"
-        >
-          <span>Plecat</span>
-        </button>
-        <button
-          type="button"
-          @click="setMode('night')"
-          class="touch-target px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 border"
-          :class="mode === 'night' ? 'bg-indigo-500 text-white border-indigo-400 shadow-lg shadow-indigo-500/25' : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800'"
-        >
-          <span>Noapte</span>
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <span>SOS</span>
         </button>
 
-        <!-- Logout button shown only for remote authenticated users -->
         <button
           x-show="remotePinEnabled && !isLocalClient && authenticated"
           x-cloak
           type="button"
           @click="logout()"
-          class="touch-target px-2.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700"
-          title="Lock Remote Session"
+          class="touch-target btn-tactile px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-800 border border-slate-600 text-slate-100 hover:bg-slate-700"
         >
           Lock
         </button>
       </div>
     </header>
 
-    <!-- Active Critical Alarm Banner -->
+    <!-- Active Alert / Auto-Wake / Safety Banner -->
     <div
-      x-show="alarmActive"
+      x-show="bannerActive"
       x-cloak
-      class="alarm-pulse bg-rose-600/95 border-b border-rose-400 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0"
+      role="alert"
+      class="border-b px-3 py-0.5 flex items-center justify-between gap-2 shrink-0"
+      :class="criticalBannerActive ? 'alarm-pulse bg-rose-600 border-rose-300/80 text-white' : 'bg-amber-500 border-amber-200 text-slate-950'"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <span class="inline-flex h-2.5 w-2.5 rounded-full bg-white animate-ping shrink-0"></span>
-        <span class="font-bold text-xs sm:text-sm text-white truncate" x-text="latestEvent ? latestEvent.message : 'SECURITY ALARM TRIGGERED'"></span>
+        <span class="inline-flex h-2.5 w-2.5 rounded-full animate-ping shrink-0" :class="criticalBannerActive ? 'bg-white' : 'bg-slate-950'"></span>
+        <span class="font-extrabold text-xs truncate" x-text="bannerMessage"></span>
       </div>
       <button
         type="button"
         @click="resetAlarm()"
-        class="touch-target shrink-0 px-3 py-1.5 rounded-lg bg-white text-rose-700 font-bold text-xs uppercase tracking-wide hover:bg-rose-50"
-      >
-        Silence Alarm
-      </button>
+        class="touch-target btn-tactile shrink-0 px-3 py-1 rounded-xl font-extrabold text-xs uppercase tracking-wide shadow"
+        :class="criticalBannerActive ? 'bg-white text-rose-700 hover:bg-rose-50' : 'bg-slate-950 text-amber-300 hover:bg-slate-900'"
+        x-text="criticalBannerActive ? 'Oprește Alarma' : 'Confirmă'"
+      ></button>
     </div>
 
     <!-- Main Workspace Area -->
@@ -183,174 +169,357 @@
             </div>
           </div>
 
-          <!-- 4 Relay / Actuator Controls (2x2 Touch Grid) -->
-          <div class="grid grid-cols-2 gap-2 flex-1">
-            <template x-for="dev in deviceMeta" :key="dev.id">
-              <button
-                type="button"
-                @click="toggleDevice(dev.id)"
-                class="touch-target rounded-xl p-3 border text-left transition flex flex-col justify-between min-h-[76px]"
-                :class="devices[dev.id]
-                  ? (dev.id === 'door_lock' ? 'bg-emerald-500/15 border-emerald-500/50 text-white' : 'bg-sky-500/20 border-sky-400/60 text-white shadow-inner')
-                  : (dev.id === 'door_lock' ? 'bg-amber-500/15 border-amber-500/40 text-amber-100' : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800/80')"
-              >
-                <div class="flex items-center justify-between w-full gap-2">
-                  <span class="text-xs sm:text-sm font-bold truncate" x-text="dev.label"></span>
-                  <span
-                    class="px-2 py-0.5 rounded-full text-[11px] font-bold uppercase shrink-0"
-                    :class="devices[dev.id]
-                      ? (dev.id === 'door_lock' ? 'bg-emerald-500 text-slate-950' : 'bg-sky-400 text-slate-950')
-                      : (dev.id === 'door_lock' ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400')"
-                    x-text="dev.id === 'door_lock' ? (devices[dev.id] ? 'LOCKED' : 'OPEN') : (devices[dev.id] ? 'ON' : 'OFF')"
-                  ></span>
-                </div>
-                <span class="text-[11px] text-slate-400" x-text="dev.zone"></span>
-              </button>
-            </template>
+          <!-- Puritatea Aerului (derived from Arduino MQ gas sensor) -->
+          <div
+            class="bg-slate-900 border rounded-xl p-2 flex flex-col justify-between transition"
+            :class="isGasCritical ? 'border-rose-400/80 sensor-alert-glow' : (isAirQualityWarning ? 'border-amber-400/70' : 'border-slate-800')"
+          >
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-bold text-slate-300 truncate">Puritate Aer</span>
+              <span
+                class="px-1 py-0.2 rounded text-[8px] font-extrabold uppercase shrink-0"
+                :class="isGasCritical ? 'bg-rose-500 text-white' : (isAirQualityWarning ? 'bg-amber-400 text-slate-950' : 'bg-emerald-500/20 text-emerald-300')"
+                x-text="airPurityBadgeText"
+              ></span>
+            </div>
+            <div class="flex items-baseline justify-between gap-1">
+              <div class="flex items-baseline gap-0.5">
+                <span class="text-lg sm:text-xl font-extrabold text-white tabular-nums leading-none" x-text="airPurityPercent"></span>
+                <span class="text-[11px] font-bold text-slate-300">%</span>
+              </div>
+              <span class="text-[10px] font-semibold text-slate-400 tabular-nums" x-text="`${Math.round(sensors.gas_level)}ppm`"></span>
+            </div>
+            <div class="h-1 w-full rounded-full bg-slate-800 overflow-hidden">
+              <div
+                class="h-full rounded-full meter-fill"
+                :class="isGasCritical ? 'bg-rose-500' : (isAirQualityWarning ? 'bg-amber-400' : 'bg-emerald-400')"
+                :style="`width: ${airPurityPercent}%`"
+              ></div>
+            </div>
           </div>
         </div>
 
-        <!-- Right Column: Live Camera Preview + Latest Alert -->
-        <div class="sm:col-span-5 flex flex-col gap-2.5 min-w-0">
-          <!-- Camera Feed Card -->
-          <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-            <div class="px-2.5 py-1.5 border-b border-slate-800 flex items-center justify-between">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-                <span>Live Cam</span>
-                <span class="text-[10px] text-slate-400 uppercase" x-text="cameraBackend"></span>
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  @click="captureSnapshot()"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-sky-300 border border-slate-700 min-h-[34px]"
+        <!-- Center-Left Room Control Buttons (~31% width: 3 large tactile buttons >= 48px) -->
+        <div class="grid grid-cols-1 sm:grid-rows-3 gap-1.5 min-w-0 sm:h-full">
+          <!-- 1. Lumini Button -> Modal with 6 house lights -->
+          <button
+            type="button"
+            @click="lightsModalOpen = true"
+            class="touch-target btn-tactile rounded-xl p-2.5 border text-left flex flex-col justify-between transition"
+            :class="activeLightsCount > 0 ? 'bg-amber-500/15 border-amber-400/70 text-white shadow-lg shadow-amber-500/10' : 'bg-slate-900 border-slate-700/90 text-slate-100 hover:bg-slate-800'"
+          >
+            <div class="flex items-center justify-between w-full gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span
+                  class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  :class="activeLightsCount > 0 ? 'bg-amber-400/20 text-amber-300' : 'bg-slate-800 text-slate-400'"
                 >
-                  Snap
-                </button>
-                <button
-                  type="button"
-                  @click="activeTab = 'camera'"
-                  class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 border border-slate-700 min-h-[34px]"
-                >
-                  Logs
-                </button>
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 18h6m-5 3h4M12 3a6 6 0 00-3.8 10.6c.7.6 1.3 1.4 1.5 2.4h4.6c.2-1 .8-1.8 1.5-2.4A6 6 0 0012 3z" />
+                  </svg>
+                </span>
+                <span class="text-sm font-extrabold text-white truncate">Lumini</span>
               </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                :class="activeLightsCount > 0 ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'"
+                x-text="`${activeLightsCount} / 6 ON`"
+              ></span>
             </div>
-            <div class="relative bg-slate-950 aspect-video w-full flex items-center justify-center overflow-hidden">
-              <img
-                x-show="authenticated"
-                :src="videoFeedUrl"
-                alt="Live Home Camera Stream"
-                class="w-full h-full object-cover"
-              />
-              <span x-show="!authenticated" class="text-xs text-slate-500">Camera locked</span>
+            <div class="text-[11px] font-semibold text-slate-300 truncate">Hol • Living • Bucătărie • Dormitor • Exterior</div>
+          </button>
+
+          <!-- 2. Ventilator Button -> Modal with Bucătărie (real relay + gas auto) & Baie (UI) -->
+          <button
+            type="button"
+            @click="fanModalOpen = true"
+            class="touch-target btn-tactile rounded-xl p-2.5 border text-left flex flex-col justify-between transition"
+            :class="activeFansCount > 0 ? 'bg-sky-500/15 border-sky-400/70 text-white shadow-lg shadow-sky-500/10' : 'bg-slate-900 border-slate-700/90 text-slate-100 hover:bg-slate-800'"
+          >
+            <div class="flex items-center justify-between w-full gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span
+                  class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  :class="activeFansCount > 0 ? 'bg-sky-400/20 text-sky-300' : 'bg-slate-800 text-slate-400'"
+                >
+                  <svg class="w-4 h-4" :class="devices.fan_relay ? 'animate-fan-spin' : ''" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 12c0-2.8 2.2-5 5-5 1.5 0 2.5 1 2.5 2.2 0 1.8-2.2 2.8-7.5 2.8zm0 0c2.8 0 5 2.2 5 5 0 1.5-1 2.5-2.2 2.5-1.8 0-2.8-2.2-2.8-7.5zm0 0c0 2.8-2.2 5-5 5-1.5 0-2.5-1-2.5-2.2 0-1.8 2.2-2.8 7.5-2.8zm0 0c-2.8 0-5-2.2-5-5 0-1.5 1-2.5 2.2-2.5C11 4.5 12 6.7 12 12z" />
+                  </svg>
+                </span>
+                <span class="text-sm font-extrabold text-white truncate">Ventilator</span>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                :class="activeFansCount > 0 ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-300'"
+                x-text="activeFansCount > 0 ? `${activeFansCount} ACTIV` : 'OPRIT'"
+              ></span>
+            </div>
+            <div class="text-[11px] font-semibold text-slate-300 truncate" x-text="gasAutoVentActive ? `Auto-Gaz Activ (> ${gasAutoStartThreshold} ppm)` : 'Bucătărie (Releu) • Baie'"></div>
+          </button>
+
+          <!-- 3. Încuietoare Button -> Toggles door_lock directly with supported access methods -->
+          <button
+            type="button"
+            @click="toggleDevice('door_lock')"
+            :aria-pressed="Boolean(devices.door_lock)"
+            class="touch-target btn-tactile rounded-xl p-2.5 border text-left flex flex-col justify-between transition"
+            :class="devices.door_lock ? 'bg-emerald-500/15 border-emerald-400/60 text-white shadow-lg shadow-emerald-500/10' : 'bg-amber-500/20 border-amber-400/75 text-amber-50 shadow-lg shadow-amber-500/15'"
+          >
+            <div class="flex items-center justify-between w-full gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span
+                  class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
+                  :class="devices.door_lock ? 'bg-emerald-400/20 text-emerald-300' : 'bg-amber-400/25 text-amber-300'"
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                    <path x-show="devices.door_lock" stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4m-2 0h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+                    <path x-show="!devices.door_lock" stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 017.7-1.5M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+                  </svg>
+                </span>
+                <span class="text-sm font-extrabold text-white truncate">Încuietoare</span>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                :class="devices.door_lock ? 'bg-emerald-400 text-slate-950' : 'bg-amber-400 text-slate-950'"
+                x-text="devices.door_lock ? 'ÎNCHISĂ' : 'DESCHISĂ'"
+              ></span>
+            </div>
+            <div class="text-[10px] font-bold text-white truncate" x-text="devices.door_lock ? 'Deschide Ușa din Față' : 'Închide Ușa din Față'"></div>
+            <div class="text-[9px] font-semibold text-slate-300 truncate">Cartelă RFID / Aplicație / Cheie normală</div>
+          </button>
+        </div>
+
+        <!-- Right Main Area (~50% width: Active Task + Upcoming Task 30 min preview + Logs & Reguli/Setări) -->
+        <div class="flex flex-col gap-1.5 min-w-0 sm:h-full">
+          <!-- Schedule Area -->
+          <div class="flex-1 min-h-0 flex flex-col gap-1.5 justify-between bg-slate-900 border border-slate-800 rounded-xl p-2.5">
+            <!-- Header Row -->
+            <div class="flex items-center justify-between gap-2 shrink-0">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-slate-300">Program &amp; Mementouri</span>
+              <span class="text-[10px] font-bold text-sky-300 tabular-nums" x-text="`${effectiveDayName} • ${completedTodayCount}/${todaySchedule.length} completate`"></span>
+            </div>
+
+            <!-- Active Task Card (shown when active clock reaches event time) -->
+            <template x-if="currentActiveTask">
+              <div class="bg-emerald-500/15 border-2 border-emerald-400/75 rounded-xl p-2.5 flex flex-col gap-2 shrink-0">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-md bg-emerald-400 text-slate-950 text-xs font-extrabold tabular-nums" x-text="currentActiveTask.time"></span>
+                      <span class="text-[10px] font-extrabold uppercase text-emerald-300">ACTIV ACUM</span>
+                    </div>
+                    <div class="text-sm sm:text-base font-extrabold text-white mt-1 truncate" x-text="currentActiveTask.title"></div>
+                    <div class="text-[11px] text-slate-200 truncate" x-text="currentActiveTask.description"></div>
+                  </div>
+                  <button
+                    type="button"
+                    @click="dismissActiveTask(currentActiveTask)"
+                    aria-label="Închide prompt task"
+                    class="touch-target btn-tactile w-12 h-12 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-sm flex items-center justify-center shrink-0"
+                  >
+                    X
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  @click="completeTask(currentActiveTask)"
+                  class="touch-target btn-tactile w-full min-h-[48px] rounded-xl px-3 py-2 bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-300 text-slate-950 font-extrabold text-xs sm:text-sm uppercase tracking-wide flex items-center justify-center gap-1.5"
+                >
+                  <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span>Marchează Complet</span>
+                </button>
+              </div>
+            </template>
+
+            <!-- Upcoming Task Preview (Highlighted 30 minute înainte, calm status otherwise) -->
+            <div
+              class="rounded-xl p-2.5 border flex flex-col justify-center flex-1 min-h-0 transition"
+              :class="nextUpcomingTask && nextUpcomingTask.within30Min ? 'bg-amber-500/15 border-amber-400/70' : 'bg-slate-950/75 border-slate-800'"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span
+                  class="text-[10px] font-extrabold uppercase tracking-wider"
+                  :class="nextUpcomingTask && nextUpcomingTask.within30Min ? 'text-amber-300' : 'text-slate-400'"
+                  x-text="nextUpcomingTask && nextUpcomingTask.within30Min ? `30 minute înainte • În ${nextUpcomingTask.minutesUntil} min` : 'Next Task'"
+                ></span>
+                <span
+                  x-show="nextUpcomingTask"
+                  class="text-xs font-extrabold tabular-nums"
+                  :class="nextUpcomingTask && nextUpcomingTask.within30Min ? 'text-amber-200' : 'text-sky-300'"
+                  x-text="nextUpcomingTask ? (nextUpcomingTask.tomorrow ? `${nextUpcomingTask.dayName} ${nextUpcomingTask.time}` : nextUpcomingTask.time) : ''"
+                ></span>
+              </div>
+              <div
+                class="text-xs sm:text-sm font-extrabold text-white mt-1 truncate"
+                x-text="nextUpcomingTask ? `Urmează la ${nextUpcomingTask.time} • ${nextUpcomingTask.title}` : 'Toate sarcinile de azi au fost finalizate.'"
+              ></div>
+              <div
+                x-show="nextUpcomingTask && nextUpcomingTask.description && !currentActiveTask"
+                class="text-[11px] text-slate-300 mt-0.5 truncate"
+                x-text="nextUpcomingTask ? nextUpcomingTask.description : ''"
+              ></div>
             </div>
           </div>
 
-          <!-- Latest Security Event Summary -->
-          <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex-1 flex flex-col justify-between min-h-[76px]">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Latest Event</span>
+          <!-- Bottom-Right Quick Buttons (>= 48px): Logs & Reguli / Setări -->
+          <div class="grid grid-cols-2 gap-1.5 shrink-0">
+            <button
+              type="button"
+              @click="logsDrawerOpen = true"
+              class="touch-target btn-tactile min-h-[48px] rounded-xl px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4 text-sky-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2" />
+              </svg>
+              <span>Logs</span>
               <span
                 x-show="unackedCount > 0"
-                class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30"
-                x-text="`${unackedCount} unread`"
+                x-cloak
+                class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white"
+                x-text="unackedCount"
               ></span>
-            </div>
-            <template x-if="latestEvent">
-              <div class="mt-1 flex items-center justify-between gap-2 min-w-0">
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold text-slate-100 truncate" x-text="latestEvent.message"></p>
-                  <p class="text-[11px] text-slate-400" x-text="`${formatTime(latestEvent.timestamp)} • ${latestEvent.mode_at_event.toUpperCase()}`"></p>
-                </div>
-                <button
-                  x-show="latestEvent.snapshot_filename"
-                  type="button"
-                  @click="lightboxSnapshot = snapshotUrl(latestEvent.snapshot_filename)"
-                  class="shrink-0 w-12 h-9 rounded-lg overflow-hidden border border-slate-700"
-                >
-                  <img :src="snapshotUrl(latestEvent.snapshot_filename)" alt="Event snapshot" class="w-full h-full object-cover" />
-                </button>
-              </div>
-            </template>
-            <template x-if="!latestEvent">
-              <p class="mt-1 text-xs text-slate-400">No security events recorded yet.</p>
-            </template>
+            </button>
+
+            <button
+              type="button"
+              @click="settingsDrawerOpen = true"
+              class="touch-target btn-tactile min-h-[48px] rounded-xl px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5"
+            >
+              <svg class="w-4 h-4 text-emerald-300 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+              </svg>
+              <span>Reguli / Setări</span>
+            </button>
           </div>
         </div>
       </section>
 
-      <!-- TAB 2: CAMERA & SECURITY EVENT LOG -->
-      <section x-show="activeTab === 'camera'" x-cloak class="grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div class="sm:col-span-5 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-          <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
-            <span class="text-sm font-bold text-white">Camera Stream</span>
-            <button
-              type="button"
-              @click="captureSnapshot()"
-              class="touch-target px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 font-bold text-xs"
-            >
-              Take Snapshot
-            </button>
-          </div>
-          <div class="bg-slate-950 aspect-video w-full">
-            <img
-              x-show="authenticated"
-              :src="videoFeedUrl"
-              alt="Live Camera Feed"
-              class="w-full h-full object-cover"
-            />
-          </div>
-          <div class="p-2.5 text-xs text-slate-400 flex items-center justify-between">
-            <span>Backend: <strong class="text-slate-200 uppercase" x-text="cameraBackend"></strong></span>
-            <span>Mode: <strong class="text-slate-200 uppercase" x-text="mode"></strong></span>
-          </div>
-        </div>
-
-        <div class="sm:col-span-7 bg-slate-900 border border-slate-800 rounded-xl flex flex-col min-h-[260px] max-h-[340px] sm:max-h-[340px]">
-          <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between shrink-0">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-bold text-white">Security Event Log</span>
-              <span class="text-xs text-slate-400" x-text="`(${events.length})`"></span>
+      <!-- TAB 2: PROGRAM (Repeating Weekly Schedule) -->
+      <section x-show="activeTab === 'program'" x-cloak class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <!-- Left: Day Selector & Weekly Schedule Items -->
+        <div class="sm:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-extrabold text-white">Program Săptămânal Repetitiv</h2>
+              <p class="text-[11px] text-slate-400">Se repetă automat în fiecare săptămână</p>
             </div>
-            <button
-              type="button"
-              @click="ackAllEvents()"
-              class="touch-target px-3 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200"
-            >
-              Mark All Read
-            </button>
+            <span class="px-2 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 text-xs font-bold" x-text="weekdays[selectedWeekday]?.name"></span>
           </div>
-          <div class="flex-1 overflow-y-auto kiosk-scroll divide-y divide-slate-800/80">
-            <template x-if="events.length === 0">
-              <div class="p-6 text-center text-xs text-slate-400">No events logged yet.</div>
+
+          <div class="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+            <template x-for="day in weekdays" :key="`prog-day-${day.idx}`">
+              <button
+                type="button"
+                @click="selectedWeekday = day.idx"
+                class="touch-target btn-tactile rounded-xl py-2 text-xs font-bold border flex items-center justify-center"
+                :class="selectedWeekday === day.idx ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-950 text-slate-200 border-slate-800 hover:border-slate-600'"
+                x-text="day.short"
+              ></button>
             </template>
-            <template x-for="ev in events" :key="ev.id">
-              <div class="px-3 py-2 flex items-center justify-between gap-2.5">
+          </div>
+
+          <div class="flex flex-col gap-2">
+            <template x-if="scheduleForDay(selectedWeekday).length === 0">
+              <div class="p-4 text-center text-xs text-slate-400 bg-slate-950/60 rounded-xl border border-slate-800">
+                Niciun eveniment programat pentru această zi.
+              </div>
+            </template>
+
+            <template x-for="item in scheduleForDay(selectedWeekday)" :key="`prog-item-${item.id}`">
+              <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center flex-wrap gap-1.5">
+                    <span class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-xs font-extrabold tabular-nums" x-text="item.time"></span>
+                    <span class="text-xs sm:text-sm font-bold text-white truncate" x-text="item.title"></span>
                     <span
-                      class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase"
-                      :class="ev.severity === 'critical' ? 'bg-rose-500/20 text-rose-300' : (ev.severity === 'warning' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300')"
-                      x-text="ev.severity"
-                    ></span>
-                    <span class="text-[11px] text-slate-400 tabular-nums" x-text="formatTime(ev.timestamp)"></span>
-                    <span class="text-[10px] uppercase text-slate-500" x-text="ev.mode_at_event"></span>
+                      x-show="selectedWeekday === effectiveWeekdayIdx && isTaskCompletedToday(item.id)"
+                      class="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[10px] font-extrabold uppercase"
+                    >Complet</span>
                   </div>
-                  <p class="text-xs text-slate-100 font-medium mt-0.5 truncate" x-text="ev.message"></p>
+                  <p class="text-[11px] text-slate-300 mt-0.5 truncate" x-text="item.description"></p>
+                  <p class="text-[10px] text-slate-400 mt-0.5" x-text="`Repetare: ${formatDaysShort(item.days)}`"></p>
                 </div>
                 <button
-                  x-show="ev.snapshot_filename"
                   type="button"
-                  @click="lightboxSnapshot = snapshotUrl(ev.snapshot_filename)"
-                  class="shrink-0 w-14 h-10 rounded-lg overflow-hidden border border-slate-700 hover:border-sky-400"
+                  @click="deleteScheduleItem(item.id)"
+                  class="touch-target btn-tactile px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-xs font-bold text-rose-200 shrink-0"
                 >
-                  <img :src="snapshotUrl(ev.snapshot_filename)" alt="Captured snapshot" class="w-full h-full object-cover" />
+                  Șterge
                 </button>
               </div>
             </template>
           </div>
+        </div>
+
+        <!-- Right: Add New Event Form -->
+        <div class="sm:col-span-5 bg-slate-900 border border-emerald-500/40 rounded-xl p-3 flex flex-col gap-2 self-start">
+          <h3 class="text-sm font-extrabold text-emerald-300">Adaugă Eveniment în Program</h3>
+
+          <div class="flex flex-col gap-1">
+            <label class="text-[11px] font-bold text-slate-300">Timp (HH:MM)</label>
+            <input
+              type="time"
+              x-model="scheduleForm.time"
+              aria-label="Timp eveniment"
+              class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white min-h-[48px]"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <label class="text-[11px] font-bold text-slate-300">Titlu</label>
+            <input
+              type="text"
+              x-model="scheduleForm.title"
+              placeholder="ex. Pastile Dimineață / Verificare Temperatură"
+              aria-label="Titlu eveniment"
+              class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white placeholder-slate-500 min-h-[48px]"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <label class="text-[11px] font-bold text-slate-300">Ce reprezintă / Descriere</label>
+            <input
+              type="text"
+              x-model="scheduleForm.description"
+              placeholder="ex. Tratament zilnic / Control siguranță"
+              aria-label="Descriere eveniment"
+              class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white placeholder-slate-500 min-h-[48px]"
+            />
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <label class="text-[11px] font-bold text-slate-300">Zilele săptămânii în care se repetă</label>
+            <div class="grid grid-cols-4 gap-1.5">
+              <template x-for="day in weekdays" :key="`form-day-${day.idx}`">
+                <button
+                  type="button"
+                  @click="toggleFormDay(day.idx)"
+                  class="touch-target btn-tactile rounded-lg py-1.5 text-xs font-bold border"
+                  :class="scheduleForm.days.includes(day.idx) ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-950 text-slate-400 border-slate-700'"
+                  x-text="day.short"
+                ></button>
+              </template>
+              <button
+                type="button"
+                @click="toggleAllFormDays()"
+                class="touch-target btn-tactile rounded-lg py-1.5 text-[11px] font-bold border bg-slate-800 hover:bg-slate-700 text-sky-300 border-slate-600"
+              >
+                Toate
+              </button>
+            </div>
+          </div>
+
+          <p x-show="scheduleFormError" class="text-xs font-bold text-rose-400" x-text="scheduleFormError"></p>
+
+          <button
+            type="button"
+            @click="addScheduleItem()"
+            class="touch-target btn-tactile w-full min-h-[48px] rounded-xl px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs uppercase tracking-wide"
+          >
+            Salvează Eveniment
+          </button>
         </div>
       </section>
 
@@ -425,127 +594,782 @@
                 </div>
               </div>
             </template>
+            <span x-show="!authenticated" class="text-xs text-slate-400 font-semibold">Stream blocat (autentificare necesară)</span>
+          </div>
+
+          <div class="p-1.5 border-t border-slate-800 shrink-0">
+            <button
+              type="button"
+              @click="toggleDevice('door_lock')"
+              class="touch-target btn-tactile w-full min-h-[48px] rounded-xl px-4 py-2 font-extrabold text-xs sm:text-sm uppercase tracking-wide border-2 flex items-center justify-center gap-2"
+              :class="devices.door_lock ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950' : 'bg-amber-400 hover:bg-amber-300 border-amber-200 text-slate-950'"
+            >
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true">
+                <path x-show="devices.door_lock" stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4m-2 0h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+                <path x-show="!devices.door_lock" stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 017.7-1.5M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+              </svg>
+              <span x-text="devices.door_lock ? 'Deschide Ușa (Acum: Închisă)' : 'Închide Ușa (Acum: Deschisă)'"></span>
+            </button>
           </div>
         </div>
 
-        <!-- Simulator Controls (Active in Simulation Mode) -->
-        <div class="sm:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col gap-2.5">
+        <!-- Right Half (~50%): 2x3 Grid of 6 Camera Tiles -->
+        <div class="sm:col-span-6 grid grid-cols-2 sm:grid-rows-3 gap-1.5 sm:h-full">
+          <template x-for="tile in secondaryCameraTiles" :key="tile.id">
+            <div class="relative bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col justify-end min-h-[100px]">
+              <template x-if="!tile.isLiveDoor">
+                <img :src="tile.image" :alt="tile.label" class="absolute inset-0 w-full h-full object-cover" />
+              </template>
+              <template x-if="tile.isLiveDoor && isCameraStreamActive">
+                <img :src="videoFeedUrl" :alt="tile.label" class="absolute inset-0 w-full h-full object-cover" />
+              </template>
+              <div class="relative z-10 bg-slate-950/80 border-t border-slate-800/80 px-2 py-1 flex items-center justify-between gap-1">
+                <span class="text-[10px] sm:text-[11px] font-bold text-white truncate" x-text="tile.label"></span>
+                <span
+                  class="px-1.5 py-0.2 rounded text-[8px] font-extrabold uppercase shrink-0"
+                  :class="tile.isLiveDoor ? 'bg-rose-500 text-white' : 'bg-slate-800 text-sky-300'"
+                  x-text="tile.isLiveDoor ? 'LIVE' : 'LOCAL'"
+                ></span>
+              </div>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <!-- TAB 4: CASĂ (Interactive 2D House Floorplan & Room Sensors) -->
+      <section x-show="activeTab === 'casa'" x-cloak class="sm:h-full grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <!-- Left: Architectural 2D Floorplan Schematic -->
+        <div class="sm:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2 blueprint-grid">
+          <div class="flex items-center justify-between gap-2 shrink-0">
+            <span class="text-xs sm:text-sm font-extrabold text-white">Plan Interactiv Casă • Selectați Camera</span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-extrabold text-emerald-200">Dormitor = Senzor Real</span>
+          </div>
+
+          <!-- 2D Architectural Room Layout Grid -->
+          <div class="flex-1 min-h-0 grid grid-cols-3 grid-rows-3 gap-1.5">
+            <!-- Row 1: Dormitor (cols 1-2) + Baie (col 3) -->
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'dormitor'"
+              class="touch-target btn-tactile col-span-2 rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'dormitor' ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-lg shadow-emerald-500/15' : 'bg-slate-950/85 border-emerald-500/40 text-slate-100 hover:border-emerald-400'"
+            >
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-xs sm:text-sm font-extrabold">Dormitor</span>
+                <span class="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 text-[8px] sm:text-[9px] font-extrabold uppercase">SENZOR REAL</span>
+              </div>
+              <div class="text-[11px] font-bold text-emerald-200 tabular-nums" x-text="`${Number(sensors.temperature).toFixed(1)}°C • ${Number(sensors.humidity).toFixed(0)}% • Aer ${airPurityPercent}%`"></div>
+            </button>
+
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'baie'"
+              class="touch-target btn-tactile rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'baie' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs font-extrabold">Baie</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+
+            <!-- Row 2: Bucătărie (col 1) + Hol (col 2) + Living room (col 3) -->
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'bucatarie'"
+              class="touch-target btn-tactile rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'bucatarie' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs font-extrabold">Bucătărie</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'hol'"
+              class="touch-target btn-tactile rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'hol' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs font-extrabold">Hol Central</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'living'"
+              class="touch-target btn-tactile rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'living' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs font-extrabold">Living room</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+
+            <!-- Row 3: Intrare / Fața casei (col 1) + Grădină (cols 2-3) -->
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'intrare'"
+              class="touch-target btn-tactile rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'intrare' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs font-extrabold truncate">Intrare / Fața casei</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+
+            <button
+              type="button"
+              @click="selectedHouseRoom = 'gradina'"
+              class="touch-target btn-tactile col-span-2 rounded-xl p-2 border-2 text-left flex flex-col justify-between"
+              :class="selectedHouseRoom === 'gradina' ? 'bg-sky-500/20 border-sky-400 text-white' : 'bg-slate-950/85 border-slate-700 text-slate-200 hover:border-slate-500'"
+            >
+              <span class="text-xs sm:text-sm font-extrabold">Grădină</span>
+              <span class="text-[9px] font-bold text-slate-400">DATE SIMULATE</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: Selected Room Environmental Telemetry -->
+        <div class="sm:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-2">
           <div>
-            <h2 class="text-sm font-bold text-white">Hardware Simulator</h2>
-            <p class="text-[11px] text-slate-400">Inject events during demo to test automation rules & alerts.</p>
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-base font-extrabold text-white truncate" x-text="selectedRoomData.label"></h2>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                :class="selectedRoomData.isReal ? 'bg-emerald-400 text-slate-950' : 'bg-slate-800 text-amber-200 border border-amber-400/40'"
+                x-text="selectedRoomData.isReal ? 'SENZOR REAL (ARDUINO)' : 'DATE FICTIVE / SIMULATE'"
+              ></span>
+            </div>
+            <p
+              class="text-[11px] mt-1"
+              :class="selectedRoomData.isReal ? 'text-emerald-300 font-semibold' : 'text-slate-400'"
+              x-text="selectedRoomData.isReal ? 'Telemetrie live preluată direct de pe senzorii Arduino conectați la Raspberry Pi.' : 'Valori orientative simulate pentru vizualizarea schematică a locuinței.'"
+            ></p>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              :disabled="hardwareMode !== 'simulation'"
-              @click="triggerSim('motion')"
-              class="touch-target rounded-xl px-3 py-2 text-xs font-bold bg-amber-500/20 border border-amber-500/40 text-amber-200 hover:bg-amber-500/30 disabled:opacity-40"
-            >
-              Trigger Motion
-            </button>
-            <button
-              type="button"
-              :disabled="hardwareMode !== 'simulation'"
-              @click="triggerSim('door')"
-              class="touch-target rounded-xl px-3 py-2 text-xs font-bold bg-indigo-500/20 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
-            >
-              Toggle Door
-            </button>
-            <button
-              type="button"
-              :disabled="hardwareMode !== 'simulation'"
-              @click="triggerSim('temp_spike')"
-              class="touch-target rounded-xl px-3 py-2 text-xs font-bold bg-orange-500/20 border border-orange-500/40 text-orange-200 hover:bg-orange-500/30 disabled:opacity-40"
-            >
-              Temp Spike 31.5°C
-            </button>
-            <button
-              type="button"
-              :disabled="hardwareMode !== 'simulation'"
-              @click="triggerSim('gas_spike')"
-              class="touch-target rounded-xl px-3 py-2 text-xs font-bold bg-rose-500/20 border border-rose-500/40 text-rose-200 hover:bg-rose-500/30 disabled:opacity-40"
-            >
-              Gas Spike 420ppm
-            </button>
+
+          <div class="grid grid-cols-1 gap-2 flex-1 content-center">
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-300">Temperatură</span>
+              <span class="text-lg font-extrabold text-white tabular-nums" x-text="`${selectedRoomData.temp} °C`"></span>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-300">Umiditate</span>
+              <span class="text-lg font-extrabold text-white tabular-nums" x-text="`${selectedRoomData.humidity} %`"></span>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-300">Calitate Aer</span>
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-white tabular-nums" x-text="`${selectedRoomData.airPurityPct}% (${selectedRoomData.gas} ppm)`"></span>
+                <span
+                  class="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase"
+                  :class="selectedRoomData.airBadge === 'CURAT' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-400 text-slate-950'"
+                  x-text="selectedRoomData.airBadge"
+                ></span>
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            :disabled="hardwareMode !== 'simulation'"
-            @click="triggerSim('reset')"
-            class="touch-target w-full rounded-xl px-3 py-2 text-xs font-bold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-          >
-            Reset Simulated Sensors
-          </button>
+
+          <div x-show="selectedRoomData.isReal" class="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between text-[11px]">
+            <span class="text-slate-300 font-semibold">Senzor Mișcare PIR:</span>
+            <span
+              class="font-extrabold uppercase"
+              :class="selectedRoomData.motion ? 'text-amber-300' : 'text-emerald-300'"
+              x-text="selectedRoomData.motion ? 'MIȘCARE DETECTATĂ' : 'LINIȘTE'"
+            ></span>
+          </div>
         </div>
       </section>
     </main>
 
-    <!-- Bottom Navigation Bar (Large Touch Targets for Kiosk & Mobile) -->
-    <nav class="bg-slate-900/95 border-t border-slate-800 px-2.5 py-1.5 grid grid-cols-3 gap-2 shrink-0">
+    <!-- Bottom Navigation Bar: Exactly 5 Touch Buttons (>= 48px Height) -->
+    <nav class="bg-slate-900/95 border-t border-slate-800 px-1.5 py-1 grid grid-cols-5 gap-1 shrink-0">
       <button
         type="button"
-        @click="activeTab = 'dashboard'"
-        class="touch-target rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2"
-        :class="activeTab === 'dashboard' ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800'"
+        @click="switchTab('dashboard')"
+        :aria-current="activeTab === 'dashboard' ? 'page' : false"
+        class="touch-target btn-tactile rounded-xl px-1 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 border"
+        :class="activeTab === 'dashboard' ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-lg shadow-sky-500/20' : 'bg-slate-800/85 text-slate-200 border-slate-700/80 hover:bg-slate-800'"
       >
-        <span>Dashboard</span>
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm9 0a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1h-5a1 1 0 01-1-1V5zM4 14a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1v-5zm9 0a1 1 0 011-1h5a1 1 0 011 1v5a1 1 0 01-1 1h-5a1 1 0 01-1-1v-5z" />
+        </svg>
+        <span class="truncate">Dashboard</span>
       </button>
+
       <button
         type="button"
-        @click="activeTab = 'camera'"
-        class="touch-target rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2"
-        :class="activeTab === 'camera' ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800'"
+        @click="switchTab('program')"
+        :aria-current="activeTab === 'program' ? 'page' : false"
+        class="touch-target btn-tactile rounded-xl px-1 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 border"
+        :class="activeTab === 'program' ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-lg shadow-sky-500/20' : 'bg-slate-800/85 text-slate-200 border-slate-700/80 hover:bg-slate-800'"
       >
-        <span>Camera & Logs</span>
-        <span
-          x-show="unackedCount > 0"
-          x-cloak
-          class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white"
-          x-text="unackedCount"
-        ></span>
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <span class="truncate">Program</span>
       </button>
+
       <button
         type="button"
-        @click="activeTab = 'rules'"
-        class="touch-target rounded-xl text-xs sm:text-sm font-semibold transition flex items-center justify-center gap-2"
-        :class="activeTab === 'rules' ? 'bg-sky-500 text-slate-950 font-bold' : 'bg-slate-800/70 text-slate-300 hover:bg-slate-800'"
+        @click="switchTab('camera')"
+        :aria-current="activeTab === 'camera' ? 'page' : false"
+        class="touch-target btn-tactile rounded-xl px-1 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 border"
+        :class="activeTab === 'camera' ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-lg shadow-sky-500/20' : 'bg-slate-800/85 text-slate-200 border-slate-700/80 hover:bg-slate-800'"
       >
-        <span>Rules & Sim</span>
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.55-2.27A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.89L15 14M4 7h9a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V9a2 2 0 012-2z" />
+        </svg>
+        <span class="truncate">Cameră</span>
+      </button>
+
+      <button
+        type="button"
+        @click="switchTab('casa')"
+        :aria-current="activeTab === 'casa' ? 'page' : false"
+        class="touch-target btn-tactile rounded-xl px-1 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 border"
+        :class="activeTab === 'casa' ? 'bg-sky-400 text-slate-950 border-sky-300 shadow-lg shadow-sky-500/20' : 'bg-slate-800/85 text-slate-200 border-slate-700/80 hover:bg-slate-800'"
+      >
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-9.5z" />
+        </svg>
+        <span class="truncate">Casă</span>
+      </button>
+
+      <button
+        type="button"
+        @click="enterSleepMode()"
+        class="touch-target btn-tactile rounded-xl px-1 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 border bg-slate-900 text-indigo-200 border-indigo-500/40 hover:bg-slate-800"
+      >
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
+        </svg>
+        <span class="sm:hidden truncate">Sleep</span>
+        <span class="hidden sm:inline truncate">Sleep Mode</span>
       </button>
     </nav>
 
     <!-- Toast Notification -->
     <div
-      x-show="toastMessage"
+      x-show="toastMessage && !sleepMode"
       x-cloak
       x-transition
-      class="fixed bottom-16 right-3 z-40 bg-slate-800 border border-slate-600 text-white px-3.5 py-2 rounded-xl shadow-xl text-xs font-semibold"
+      role="status"
+      class="fixed bottom-16 right-3 left-3 sm:left-auto sm:max-w-sm z-40 bg-slate-800 border border-slate-500 text-white px-4 py-2.5 rounded-xl shadow-2xl text-xs font-bold text-center sm:text-left"
       x-text="toastMessage"
     ></div>
 
-    <!-- Snapshot Lightbox Modal -->
+    <!-- MODAL: LUMINI (All 6 House Lights with Explicit Turn On / Turn Off + X Close) -->
+    <div
+      x-show="lightsModalOpen"
+      x-cloak
+      @click.self="lightsModalOpen = false"
+      class="fixed inset-0 z-40 bg-slate-950/90 flex items-center justify-center p-2.5 sm:p-4"
+    >
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-extrabold text-white">Control Lumini Casă</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold" x-text="`${activeLightsCount} / 6 aprinse`"></span>
+          </div>
+          <button
+            type="button"
+            @click="lightsModalOpen = false"
+            aria-label="Închide Lumini"
+            class="touch-target btn-tactile w-12 h-12 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-sm flex items-center justify-center"
+          >
+            X
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto kiosk-scroll p-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <template x-for="light in houseLights" :key="light.id">
+            <div
+              class="rounded-xl p-2.5 border flex flex-col gap-2"
+              :class="isLightOn(light.id) ? 'bg-amber-500/15 border-amber-400/70' : 'bg-slate-950/85 border-slate-800'"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs sm:text-sm font-extrabold text-white truncate" x-text="light.label"></div>
+                  <div class="text-[10px] text-slate-400" x-text="light.backend ? 'Releu Fizic Pi' : 'Control UI'"></div>
+                </div>
+                <span
+                  class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                  :class="isLightOn(light.id) ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'"
+                  x-text="isLightOn(light.id) ? 'APRINSĂ' : 'STINSĂ'"
+                ></span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  @click="setHouseLight(light.id, true)"
+                  class="touch-target btn-tactile rounded-xl px-2 py-2 text-xs font-extrabold border"
+                  :class="isLightOn(light.id) ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-800 hover:bg-slate-700 text-white border-slate-700'"
+                >
+                  Turn On
+                </button>
+                <button
+                  type="button"
+                  @click="setHouseLight(light.id, false)"
+                  class="touch-target btn-tactile rounded-xl px-2 py-2 text-xs font-extrabold border"
+                  :class="!isLightOn(light.id) ? 'bg-slate-700 text-white border-slate-500' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'"
+                >
+                  Turn Off
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: VENTILATOR (Bucătărie Relay + Gas Hysteresis & Baie UI Toggle + X Close) -->
+    <div
+      x-show="fanModalOpen"
+      x-cloak
+      @click.self="fanModalOpen = false"
+      class="fixed inset-0 z-40 bg-slate-950/90 flex items-center justify-center p-2.5 sm:p-4"
+    >
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <span class="text-sm font-extrabold text-white">Control Ventilator</span>
+          <button
+            type="button"
+            @click="fanModalOpen = false"
+            aria-label="Închide Ventilator"
+            class="touch-target btn-tactile w-12 h-12 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-sm flex items-center justify-center"
+          >
+            X
+          </button>
+        </div>
+
+        <div class="p-3 flex flex-col gap-2.5">
+          <!-- Bucătărie (Physical Relay fan_relay + Gas Hysteresis) -->
+          <div
+            class="rounded-xl p-3 border flex flex-col gap-2"
+            :class="devices.fan_relay ? 'bg-sky-500/15 border-sky-400/70' : 'bg-slate-950 border-slate-800'"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <div class="text-sm font-extrabold text-white">Bucătărie</div>
+                <div class="text-[11px] text-slate-300" x-text="`Releu fizic • Auto ON > ${gasAutoStartThreshold} ppm, OFF < ${gasAutoStopThreshold} ppm`"></div>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase shrink-0"
+                :class="devices.fan_relay ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-300'"
+                x-text="devices.fan_relay ? 'PORNIT' : 'OPRIT'"
+              ></span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                @click="setKitchenFan(true)"
+                class="touch-target btn-tactile rounded-xl px-3 py-2 text-xs font-extrabold border"
+                :class="devices.fan_relay ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-800 hover:bg-slate-700 text-white border-slate-700'"
+              >
+                Pornește
+              </button>
+              <button
+                type="button"
+                @click="setKitchenFan(false)"
+                class="touch-target btn-tactile rounded-xl px-3 py-2 text-xs font-extrabold border"
+                :class="!devices.fan_relay ? 'bg-slate-700 text-white border-slate-500' : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'"
+              >
+                Oprește
+              </button>
+            </div>
+          </div>
+
+          <!-- Baie (UI-only Toggle) -->
+          <div
+            class="rounded-xl p-3 border flex items-center justify-between gap-2"
+            :class="bathFanOn ? 'bg-sky-500/15 border-sky-400/70' : 'bg-slate-950 border-slate-800'"
+          >
+            <div>
+              <div class="text-sm font-extrabold text-white">Baie</div>
+              <div class="text-[11px] text-slate-400">Comutator ventilație (UI)</div>
+            </div>
+            <button
+              type="button"
+              @click="setBathFan(!bathFanOn)"
+              class="touch-target btn-tactile px-4 py-2 rounded-xl text-xs font-extrabold border min-w-[100px]"
+              :class="bathFanOn ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-800 text-slate-200 border-slate-600'"
+              x-text="bathFanOn ? 'PORNIT' : 'OPRIT'"
+            ></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: LOGS (Events & Snapshots + X Close) -->
+    <div
+      x-show="logsDrawerOpen"
+      x-cloak
+      @click.self="logsDrawerOpen = false"
+      class="fixed inset-0 z-40 bg-slate-950/90 flex items-center justify-center p-2.5 sm:p-4"
+    >
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-extrabold text-white truncate">Logs Sistem, Senzori, RFID &amp; Taskuri</span>
+            <span class="px-2 py-0.5 rounded-full bg-slate-800 text-xs font-bold text-slate-200 tabular-nums" x-text="events.length"></span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              @click="ackAllEvents()"
+              class="touch-target btn-tactile px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white"
+            >
+              Confirmă Toate
+            </button>
+            <button
+              type="button"
+              @click="logsDrawerOpen = false"
+              aria-label="Închide Logs"
+              class="touch-target btn-tactile w-12 h-12 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm flex items-center justify-center"
+            >
+              X
+            </button>
+          </div>
+        </div>
+        <div class="flex-1 overflow-y-auto kiosk-scroll divide-y divide-slate-800/90">
+          <template x-if="events.length === 0">
+            <div class="p-6 text-center text-xs text-slate-400">Niciun eveniment înregistrat.</div>
+          </template>
+          <template x-for="ev in events" :key="`log-${ev.id}`">
+            <div class="px-3 py-2 flex items-center justify-between gap-2.5" :class="!ev.acknowledged ? 'bg-slate-800/40' : ''">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center flex-wrap gap-1.5">
+                  <span x-show="!ev.acknowledged" class="w-2 h-2 rounded-full bg-rose-400 shrink-0"></span>
+                  <span
+                    class="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase"
+                    :class="ev.severity === 'critical' ? 'bg-rose-500 text-white' : (ev.severity === 'warning' ? 'bg-amber-400 text-slate-950' : 'bg-sky-500/25 text-sky-200')"
+                    x-text="ev.severity"
+                  ></span>
+                  <span class="text-[11px] font-semibold text-slate-300 tabular-nums" x-text="formatTime(ev.timestamp)"></span>
+                  <span class="text-[10px] font-bold text-slate-400 uppercase" x-text="ev.event_type"></span>
+                </div>
+                <p class="text-xs sm:text-sm text-white font-semibold mt-0.5" x-text="ev.message"></p>
+              </div>
+              <button
+                x-show="ev.snapshot_filename"
+                type="button"
+                @click="openSnapshotLightbox(ev.snapshot_filename)"
+                class="touch-target btn-tactile shrink-0 w-16 h-12 rounded-lg overflow-hidden border border-slate-600 hover:border-sky-400"
+                title="Vezi Captura"
+              >
+                <img :src="snapshotUrl(ev.snapshot_filename)" alt="Captured snapshot" class="w-full h-full object-cover" />
+              </button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: REGULI / SETĂRI (RFID Keycard Exclusive Admin Unlock + Clock + Gas Thresholds + Rules + X Close) -->
+    <div
+      x-show="settingsDrawerOpen"
+      x-cloak
+      @click.self="settingsDrawerOpen = false"
+      class="fixed inset-0 z-40 bg-slate-950/90 flex items-center justify-center p-2.5 sm:p-4"
+    >
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <span class="text-sm font-extrabold text-white truncate">Reguli &amp; Setări Sistem</span>
+          <button
+            type="button"
+            @click="settingsDrawerOpen = false"
+            aria-label="Închide Reguli și Setări"
+            class="touch-target btn-tactile w-12 h-12 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-sm flex items-center justify-center"
+          >
+            X
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto kiosk-scroll p-3 flex flex-col gap-2.5">
+          <!-- Exclusive RFID Admin Activation Status Banner (NO PIN / NO Fake Unlock Button) -->
+          <div
+            class="rounded-xl p-2.5 border flex flex-wrap items-center justify-between gap-2"
+            :class="adminUnlocked ? 'bg-emerald-500/15 border-emerald-400/70' : 'bg-amber-500/10 border-amber-400/50'"
+          >
+            <div class="flex items-center gap-2 min-w-0">
+              <svg class="w-5 h-5 shrink-0" :class="adminUnlocked ? 'text-emerald-300' : 'text-amber-300'" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path x-show="adminUnlocked" stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 017.7-1.5M6 11h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+                <path x-show="!adminUnlocked" stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4m-2 0h12a1 1 0 011 1v7a1 1 0 01-1 1H6a1 1 0 01-1-1v-7a1 1 0 011-1z" />
+              </svg>
+              <div class="min-w-0">
+                <div
+                  class="text-xs sm:text-sm font-extrabold truncate"
+                  :class="adminUnlocked ? 'text-emerald-200' : 'text-amber-200'"
+                  x-text="adminUnlocked ? 'Admin Activ (Cartelă Validată)' : 'Scanează cartela RFID pe senzor pentru acces Admin'"
+                ></div>
+                <div class="text-[10px] text-slate-300 truncate" x-text="adminUnlocked ? 'Toate regulile, pragurile și setările de ceas sunt editabile.' : 'Deblocarea este permisă exclusiv prin cititorul RFID RC522 Arduino.'"></div>
+              </div>
+            </div>
+            <button
+              x-show="adminUnlocked"
+              type="button"
+              @click="lockAdmin()"
+              class="touch-target btn-tactile px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-white"
+            >
+              Blochează Admin
+            </button>
+          </div>
+
+          <!-- Clock Source Settings (System Clock vs Admin Custom Clock) -->
+          <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-extrabold text-white">Ceas Sistem vs. Ceas Admin</div>
+                <div class="text-[10px] text-slate-400" x-text="clockMode === 'custom' ? `Activ: Timp Selectat de Admin (${effectiveDayName} ${effectiveHHMM})` : `Activ: Timpul Sistemului (${effectiveDayName} ${clockText})`"></div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="setClockMode('system')"
+                  class="touch-target btn-tactile px-3 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-50"
+                  :class="clockMode === 'system' ? 'bg-sky-400 text-slate-950 border-sky-300' : 'bg-slate-900 text-slate-200 border-slate-700'"
+                >
+                  Timpul Sistemului
+                </button>
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="setClockMode('custom')"
+                  class="touch-target btn-tactile px-3 py-1.5 rounded-xl text-xs font-bold border disabled:opacity-50"
+                  :class="clockMode === 'custom' ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-slate-900 text-slate-200 border-slate-700'"
+                >
+                  Timp Selectat de Admin
+                </button>
+              </div>
+            </div>
+
+            <div x-show="clockMode === 'custom'" class="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-800">
+              <select
+                x-model.number="customClockDay"
+                :disabled="!adminUnlocked"
+                @change="applyCustomClockChange()"
+                aria-label="Ziua ceasului Admin"
+                class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white min-h-[48px] disabled:opacity-50"
+              >
+                <template x-for="day in weekdays" :key="`set-day-${day.idx}`">
+                  <option :value="day.idx" x-text="day.name"></option>
+                </template>
+              </select>
+              <input
+                type="time"
+                x-model="customClockTime"
+                :disabled="!adminUnlocked"
+                @change="applyCustomClockChange()"
+                aria-label="Ora ceasului Admin"
+                class="bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-2 text-xs font-bold text-white min-h-[48px] disabled:opacity-50"
+              />
+            </div>
+          </div>
+
+          <!-- Gas Auto-Ventilation Hysteresis Thresholds -->
+          <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+            <div class="text-xs font-extrabold text-white">Praguri Auto-Ventilație Gaz (Ventilator Bucătărie)</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-200">Pornire Automată (&gt;)</span>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    :disabled="!adminUnlocked"
+                    @click="adjustGasAutoThreshold('start', -25)"
+                    class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                  >-</button>
+                  <span class="text-xs font-extrabold text-sky-300 tabular-nums min-w-[54px] text-center" x-text="`${gasAutoStartThreshold}ppm`"></span>
+                  <button
+                    type="button"
+                    :disabled="!adminUnlocked"
+                    @click="adjustGasAutoThreshold('start', 25)"
+                    class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                  >+</button>
+                </div>
+              </div>
+
+              <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-slate-200">Oprire Automată (&lt;)</span>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    :disabled="!adminUnlocked"
+                    @click="adjustGasAutoThreshold('stop', -25)"
+                    class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                  >-</button>
+                  <span class="text-xs font-extrabold text-emerald-300 tabular-nums min-w-[54px] text-center" x-text="`${gasAutoStopThreshold}ppm`"></span>
+                  <button
+                    type="button"
+                    :disabled="!adminUnlocked"
+                    @click="adjustGasAutoThreshold('stop', 25)"
+                    class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                  >+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Admin-Only Rules -->
+          <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2">
+            <div class="text-xs font-extrabold text-white">Reguli Securitate &amp; Confort (Exclusiv Admin RFID)</div>
+
+            <!-- Termostat -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-white">Termostat</div>
+                <div class="text-[10px] text-slate-400">Temperatură țintă (°C)</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="adjustAdminRuleThreshold('auto_fan_high_temp', -1, 15, 38)"
+                  class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                >-</button>
+                <span class="text-xs font-extrabold text-sky-300 tabular-nums min-w-[46px] text-center" x-text="`${thermostatTarget}°C`"></span>
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="adjustAdminRuleThreshold('auto_fan_high_temp', 1, 15, 38)"
+                  class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                >+</button>
+              </div>
+            </div>
+
+            <!-- Alertă Mișcare -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-white">Alertă Mișcare</div>
+                <div class="text-[10px] text-slate-400">Detecție PIR &amp; cameră</div>
+              </div>
+              <button
+                type="button"
+                :disabled="!adminUnlocked"
+                @click="toggleAdminRule('away_motion_alarm')"
+                class="touch-target btn-tactile px-4 py-2 rounded-xl text-xs font-extrabold border min-w-[76px] disabled:opacity-40"
+                :class="isRuleEnabled('away_motion_alarm') ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-800 text-slate-300 border-slate-600'"
+                x-text="isRuleEnabled('away_motion_alarm') ? 'ON' : 'OFF'"
+              ></button>
+            </div>
+
+            <!-- Alertă Deschidere Ușă -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-white">Alertă Deschidere Ușă</div>
+                <div class="text-[10px] text-slate-400">Contact magnetic ușă intrare</div>
+              </div>
+              <button
+                type="button"
+                :disabled="!adminUnlocked"
+                @click="toggleAdminRule('away_door_alarm')"
+                class="touch-target btn-tactile px-4 py-2 rounded-xl text-xs font-extrabold border min-w-[76px] disabled:opacity-40"
+                :class="isRuleEnabled('away_door_alarm') ? 'bg-emerald-500 text-slate-950 border-emerald-300' : 'bg-slate-800 text-slate-300 border-slate-600'"
+                x-text="isRuleEnabled('away_door_alarm') ? 'ON' : 'OFF'"
+              ></button>
+            </div>
+
+            <!-- Alertă Prag Calitate Aer -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-bold text-white">Alertă Prag Calitate Aer</div>
+                <div class="text-[10px] text-slate-400">Prag numeric avertizare gaz/aer (ppm)</div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="adjustAdminRuleThreshold('gas_leak_alert', -25, 100, 1200)"
+                  class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                >-</button>
+                <span class="text-xs font-extrabold text-amber-300 tabular-nums min-w-[54px] text-center" x-text="`${Math.round(airQualityThreshold)}ppm`"></span>
+                <button
+                  type="button"
+                  :disabled="!adminUnlocked"
+                  @click="adjustAdminRuleThreshold('gas_leak_alert', 25, 100, 1200)"
+                  class="touch-target btn-tactile w-12 h-12 rounded-lg bg-slate-800 text-white font-extrabold disabled:opacity-40"
+                >+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SLEEP MODE OVERLAY (Ultra-Dark Screen + Tap to Wake + Auto-Wake on PIR Motion or Gas > 400) -->
+    <div
+      x-show="sleepMode"
+      x-cloak
+      @click="wakeFromSleep()"
+      class="fixed inset-0 z-50 bg-[#020408] text-slate-500 flex flex-col items-center justify-between p-6 cursor-pointer"
+    >
+      <div class="flex items-center gap-2 text-xs text-slate-600">
+        <svg class="w-4 h-4 text-indigo-400/60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z" />
+        </svg>
+        <span>Mod Noapte Ultra-Dark • Auto-trezire la PIR sau Gaz &gt; <span x-text="gasAutoStartThreshold"></span></span>
+      </div>
+
+      <div class="text-center">
+        <div class="text-6xl sm:text-7xl font-bold tracking-tight text-slate-400/70 tabular-nums" x-text="clockText"></div>
+        <p class="mt-3 text-xs text-slate-600">Atingeți oriunde pe ecran pentru trezire</p>
+      </div>
+
+      <div class="text-[11px] text-slate-700 uppercase tracking-widest">Tap to wake up</div>
+    </div>
+
+    <!-- Snapshot Lightbox Modal (with Delete + Confirmation) -->
     <div
       x-show="lightboxSnapshot"
       x-cloak
-      @click.self="lightboxSnapshot = null"
+      @click.self="closeLightbox()"
       class="fixed inset-0 z-50 bg-slate-950/90 flex items-center justify-center p-4"
     >
-      <div class="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden max-w-xl w-full">
-        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between">
-          <span class="text-sm font-bold text-white">Security Snapshot</span>
-          <button
-            type="button"
-            @click="lightboxSnapshot = null"
-            class="touch-target px-3 py-1 rounded-lg bg-slate-800 text-xs font-bold text-slate-200"
-          >
-            Close
-          </button>
+      <div class="bg-slate-900 border border-slate-700 rounded-2xl overflow-hidden max-w-xl w-full shadow-2xl">
+        <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between gap-2">
+          <span class="text-sm font-bold text-white truncate">Captură Locală Securitate</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <template x-if="lightboxFilename && confirmDeleteFilename !== lightboxFilename">
+              <button
+                type="button"
+                @click="requestDeleteSnapshot(lightboxFilename)"
+                class="touch-target btn-tactile px-3.5 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/60 text-xs font-bold text-rose-200"
+              >
+                Șterge
+              </button>
+            </template>
+            <button
+              type="button"
+              @click="closeLightbox()"
+              aria-label="Închide captura"
+              class="touch-target btn-tactile w-12 h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white border border-slate-600 flex items-center justify-center"
+            >
+              X
+            </button>
+          </div>
+        </div>
+        <div x-show="lightboxFilename && confirmDeleteFilename === lightboxFilename" x-cloak class="px-3 py-2 bg-slate-950 border-b border-rose-400/50 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-rose-200">Sigur ștergi poza?</span>
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              :disabled="deleteBusy"
+              @click="confirmDeleteSnapshot(lightboxFilename)"
+              class="touch-target btn-tactile px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold"
+            >
+              Da, șterge
+            </button>
+            <button
+              type="button"
+              @click="cancelDeleteSnapshot()"
+              class="touch-target btn-tactile px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600"
+            >
+              Anulează
+            </button>
+          </div>
         </div>
         <img :src="lightboxSnapshot" alt="Full Security Snapshot" class="w-full h-auto max-h-[70vh] object-contain bg-black" />
       </div>
     </div>
 
-    <!-- Remote PIN Authentication Keypad Modal -->
+    <!-- Remote Session Auth Modal (Only shown for external IP when ENABLE_REMOTE_PIN=True) -->
     <div
       x-show="authChecked && !authenticated"
       x-cloak
@@ -553,50 +1377,48 @@
     >
       <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 w-full max-w-xs shadow-2xl">
         <div class="text-center mb-3">
-          <h2 class="text-base font-bold text-white">Remote Access PIN</h2>
-          <p class="text-xs text-slate-400">Enter 4-digit PIN to unlock controls</p>
+          <h2 class="text-base font-bold text-white">Autentificare Sesiune</h2>
+          <p class="text-xs text-slate-300">Introduceți codul PIN de acces</p>
         </div>
 
-        <!-- PIN Dots -->
         <div class="flex justify-center gap-3 mb-3">
           <template x-for="idx in [0, 1, 2, 3]" :key="idx">
             <div
               class="w-4 h-4 rounded-full border-2 transition"
-              :class="pinInput.length > idx ? 'bg-sky-400 border-sky-400' : 'border-slate-600'"
+              :class="pinInput.length > idx ? 'bg-sky-400 border-sky-400' : 'border-slate-500'"
             ></div>
           </template>
         </div>
 
-        <p x-show="pinError" class="text-center text-xs font-semibold text-rose-400 mb-2" x-text="pinError"></p>
+        <p x-show="pinError" class="text-center text-xs font-bold text-rose-400 mb-2" x-text="pinError"></p>
 
-        <!-- Touch Keypad -->
         <div class="grid grid-cols-3 gap-2">
           <template x-for="d in [1,2,3,4,5,6,7,8,9]" :key="d">
             <button
               type="button"
               @click="appendPinDigit(d)"
-              class="touch-target h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-lg font-bold text-white border border-slate-700"
+              class="touch-target btn-tactile h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-lg font-bold text-white border border-slate-700"
               x-text="d"
             ></button>
           </template>
           <button
             type="button"
             @click="clearPin()"
-            class="touch-target h-12 rounded-xl bg-slate-800/70 text-xs font-bold text-slate-300 border border-slate-700"
+            class="touch-target btn-tactile h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700"
           >
             Clear
           </button>
           <button
             type="button"
             @click="appendPinDigit(0)"
-            class="touch-target h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-lg font-bold text-white border border-slate-700"
+            class="touch-target btn-tactile h-12 rounded-xl bg-slate-800 hover:bg-slate-700 text-lg font-bold text-white border border-slate-700"
           >
             0
           </button>
           <button
             type="button"
             @click="backspacePin()"
-            class="touch-target h-12 rounded-xl bg-slate-800/70 text-xs font-bold text-slate-300 border border-slate-700"
+            class="touch-target btn-tactile h-12 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700"
           >
             Del
           </button>
