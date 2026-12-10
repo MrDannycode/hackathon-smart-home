@@ -127,9 +127,11 @@ async def sensor_automation_loop(app: FastAPI) -> None:
                     (pir_available or cam_available) and (not pir_expected or pir_available)
                     and (not camera.has_physical_camera or cam_available)
                 )
+                # Let the Arduino finish booting and start sending telemetry before writing.
+                if connection["source"] != "arduino" or connection["connected"]:
+                    hardware.configure_door_timeout(db.get_effective_automation_settings().door_unlock_seconds)
             devices = hardware.get_devices()
             mode = db.get_mode()
-            hardware.configure_door_timeout(db.get_effective_automation_settings().door_unlock_seconds)
 
             new_events = rules_engine.evaluate(
                 mode=mode,

@@ -120,7 +120,16 @@ function smartHomeApp() {
       door_lock: true,
     },
     rules: [],
-    events: [],
+    backendEvents: [],
+    localAlerts: [],
+    suppressedBackendEventIds: [],
+    deletedSnapshots: [],
+
+    // Gas auto-ventilation hysteresis thresholds (kitchen fan_relay)
+    gasAutoStartThreshold: 400,
+    gasAutoStopThreshold: 200,
+    gasAutoVentActive: false,
+    lastAutoVentRequestAt: 0,
     automationSettings: {},
     settingsForm: {},
     settingsDirty: false,
@@ -235,6 +244,177 @@ function smartHomeApp() {
     sensorNumber(name, decimals = 1) {
       const value = this.sensorValue(name);
       return typeof value === "number" && Number.isFinite(value) ? value.toFixed(decimals) : "--";
+    },
+
+    realWeekdayIdx() {
+      const d = new Date().getDay();
+      return d === 0 ? 6 : d - 1;
+    },
+
+    realTodayKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    },
+
+    loadLocalStorageState() {
+      try {
+        const rawSched = localStorage.getItem(SCHEDULE_STORAGE_KEY);
+        if (rawSched) {
+          const parsed = JSON.parse(rawSched);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            this.scheduleItems = parsed.map((it) => ({
+              id: it.id || `sched_${Math.random().toString(36).slice(2, 8)}`,
+              time: it.time || it.startTime || "08:30",
+              title: String(it.title || "Eveniment"),
+              description: String(it.description || ""),
+              days: Array.isArray(it.days) && it.days.length > 0 ? it.days : [0, 1, 2, 3, 4, 5, 6],
+            }));
+          }
+        }
+      } catch (_) {}
+
+      if (!Array.isArray(this.scheduleItems) || this.scheduleItems.length === 0) {
+        this.scheduleItems = DEFAULT_SCHEDULE.map((item) => ({ ...item, days: [...item.days] }));
+        this.saveScheduleStorage();
+      }
+
+      try {
+        const rawComp = localStorage.getItem(COMPLETED_TASKS_STORAGE_KEY);
+        if (rawComp) {
+          const parsed = JSON.parse(rawComp);
+          if (parsed && typeof parsed === "object") this.completedByDay = parsed;
+        }
+      } catch (_) {
+        this.completedByDay = {};
+      }
+
+      try {
+        const rawDism = localStorage.getItem(DISMISSED_TASKS_STORAGE_KEY);
+        if (rawDism) {
+          const parsed = JSON.parse(rawDism);
+          if (parsed && typeof parsed === "object") this.dismissedByDay = parsed;
+        }
+      } catch (_) {
+        this.dismissedByDay = {};
+      }
+
+      try {
+        const rawClock = localStorage.getItem(CLOCK_STORAGE_KEY);
+        if (rawClock) {
+          const c = JSON.parse(rawClock);
+          if (c && (c.mode === "system" || c.mode === "custom")) {
+            this.clockMode = c.mode;
+            if (typeof c.customDay === "number" && c.customDay >= 0 && c.customDay <= 6) {
+              this.customClockDay = c.customDay;
+            }
+            if (typeof c.customTime === "string" && /^\d{2}:\d{2}$/.test(c.customTime)) {
+              this.customClockTime = c.customTime;
+            }
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const rawVent = localStorage.getItem(VENT_THRESHOLDS_STORAGE_KEY);
+        if (rawVent) {
+          const v = JSON.parse(rawVent);
+          if (v && typeof v.start === "number" && typeof v.stop === "number") {
+            this.gasAutoStartThreshold = v.start;
+            this.gasAutoStopThreshold = v.stop;
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const rawDel = localStorage.getItem(DELETED_SNAPSHOTS_STORAGE_KEY);
+        if (rawDel) {
+          const arr = JSON.parse(rawDel);
+          if (Array.isArray(arr)) this.deletedSnapshots = arr;
+        }
+      } catch (_) {}
+    },
+
+    saveScheduleStorage() {
+      try {
+        localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(this.scheduleItems));
+      } catch (_) {}
+    },
+
+    saveCompletedStorage() {
+      try {
+        localStorage.setItem(COMPLETED_TASKS_STORAGE_KEY, JSON.stringify(this.completedByDay));
+      } catch (_) {}
+    },
+
+    saveDismissedStorage() {
+      try {
+        localStorage.setItem(DISMISSED_TASKS_STORAGE_KEY, JSON.stringify(this.dismissedByDay));
+      } catch (_) {}
+    },
+
+    saveClockStorage() {
+      try {
+        localStorage.setItem(
+          CLOCK_STORAGE_KEY,
+          JSON.stringify({
+            mode: this.clockMode,
+            customDay: this.customClockDay,
+            customTime: this.customClockTime,
+          })
+        );
+      } catch (_) {}
+    },
+
+    saveVentThresholdsStorage() {
+      try {
+        localStorage.setItem(
+          VENT_THRESHOLDS_STORAGE_KEY,
+          JSON.stringify({
+            start: Number(this.gasAutoStartThreshold),
+            stop: Number(this.gasAutoStopThreshold),
+          })
+        );
+      } catch (_) {}
+    },
+
+    saveDeletedSnapshotsStorage() {
+      try {
+        localStorage.setItem(
+          DELETED_SNAPSHOTS_STORAGE_KEY,
+          JSON.stringify(this.deletedSnapshots.slice(-200))
+        );
+      } catch (_) {}
+    },
+
+    // --- Clock Helpers ---
+    get effectiveWeekdayIdx() {
+      return this.clockMode === "custom" ? Number(this.customClockDay) : this.realWeekdayIdx();
+    },
+
+    get effectiveHHMM() {
+      if (this.clockMode === "custom" && /^\d{2}:\d{2}$/.test(this.customClockTime)) {
+        return this.customClockTime;
+      }
+      const now = new Date(this.nowMs);
+      return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    },
+
+    get effectiveDayKey() {
+      if (this.clockMode === "custom") {
+        return `custom-${this.effectiveWeekdayIdx}`;
+      }
+      return this.realTodayKey();
+    },
+
+    get effectiveDayShort() {
+      return this.weekdays[this.effectiveWeekdayIdx]?.short || "";
+    },
+
+    get effectiveDayName() {
+      return this.weekdays[this.effectiveWeekdayIdx]?.name || "";
     },
 
     updateClock() {
@@ -971,7 +1151,7 @@ function smartHomeApp() {
       }
       if (snap.devices) this.devices = { ...this.devices, ...snap.devices };
       if (Array.isArray(snap.rules)) this.rules = snap.rules;
-      if (Array.isArray(snap.recent_events)) this.events = snap.recent_events;
+      if (Array.isArray(snap.recent_events)) this.backendEvents = snap.recent_events;
       if (snap.automation_settings) {
         this.automationSettings = snap.automation_settings;
         if (!this.settingsDirty) this.settingsForm = { ...snap.automation_settings };
