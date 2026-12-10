@@ -60,6 +60,8 @@ _DHT11_HUM_MAX = 95.0
 
 _RFID_POLL_INTERVAL_SEC = 0.15
 _ARDUINO_SIG_KEY = 0x5A
+_ARDUINO_RECONNECT_SEC = 1.0
+_ARDUINO_TELEMETRY_TIMEOUT_SEC = 5.0
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -214,12 +216,20 @@ class HardwareManager:
         self._rfid_thread: threading.Thread | None = None
         self._relock_timer: threading.Timer | None = None
 
-        if self._is_pi:
-            self._init_hardware_backend()
-        elif simulation_mode is None and self._init_arduino_serial():
-            self._is_pi = True
-        else:
+        forced_simulation = simulation_mode is True or (
+            simulation_mode is None and _env_bool("SIMULATION_MODE", False)
+        )
+        if forced_simulation:
+            self._is_pi = False
             logger.info("HardwareManager initialized in SIMULATION mode")
+        elif simulation_mode is None:
+            # Normal app startup keeps looking even when no USB board is attached.
+            if not self._init_arduino_serial():
+                logger.info("Waiting for Arduino; scanning serial ports every %.0f second", _ARDUINO_RECONNECT_SEC)
+                self._start_arduino_reader()
+        else:
+            # Preserve the explicit direct-GPIO development/test mode.
+            self._init_hardware_backend()
 
     @property
     def is_simulation(self) -> bool:
@@ -233,21 +243,22 @@ class HardwareManager:
         if self._arduino_port_override:
             # A configured bridge may be unplugged at startup. Retry it instead
             # of replacing its unavailable readings with GPIO/simulation data.
-            self._arduino_active = True
-            self._serial_thread = threading.Thread(
-                target=self._arduino_serial_loop,
-                name="arduino-serial-reader",
-                daemon=True,
-            )
-            self._serial_thread.start()
+            self._start_arduino_reader()
             return
         self._init_raspberry_pi_hardware()
 
-    def _candidate_serial_ports(self) -> list[str]:
-        if self._arduino_port_override:
-            return [self._arduino_port_override]
+    def _start_arduino_reader(self) -> None:
+        self._arduino_active = True
+        self._serial_thread = threading.Thread(
+            target=self._arduino_serial_loop,
+            name="arduino-serial-reader",
+            daemon=True,
+        )
+        self._serial_thread.start()
 
-        candidates: list[str] = []
+    def _candidate_serial_ports(self) -> list[str]:
+        # A configured port is preferred, but USB enumeration may change it.
+        candidates: list[str] = [self._arduino_port_override] if self._arduino_port_override else []
         try:
             import serial.tools.list_ports
 
@@ -261,7 +272,8 @@ class HardwareManager:
                     tok in desc
                     for tok in ("arduino", "mega", "ch340", "cp210", "usb serial", "ttyacm", "ttyusb")
                 ):
-                    candidates.append(port_info.device)
+                    if port_info.device not in candidates:
+                        candidates.append(port_info.device)
         except Exception:
             pass
 
@@ -285,13 +297,8 @@ class HardwareManager:
             try:
                 conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
                 self._serial_conn = conn
-                self._arduino_active = True
-                self._serial_thread = threading.Thread(
-                    target=self._arduino_serial_loop,
-                    name="arduino-serial-reader",
-                    daemon=True,
-                )
-                self._serial_thread.start()
+                self._is_pi = True
+                self._start_arduino_reader()
                 logger.info(
                     "HardwareManager connected to Arduino Mega Serial bridge on %s @ %d baud",
                     port,
@@ -303,7 +310,7 @@ class HardwareManager:
 
         if self._arduino_port_override:
             logger.warning(
-                "Configured ARDUINO_SERIAL_PORT=%s unavailable; trying RPi GPIO / simulation",
+                "Configured ARDUINO_SERIAL_PORT=%s unavailable; retrying automatically",
                 self._arduino_port_override,
             )
         return False
@@ -433,56 +440,93 @@ class HardwareManager:
 
         return True
 
+    def _disconnect_arduino_serial(self, conn: Any, reason: Exception) -> None:
+        """Drop only the failing connection; never replay actuator commands."""
+        with self._lock:
+            with self._serial_write_lock:
+                if self._serial_conn is not conn:
+                    return
+                self._serial_conn = None
+                self._last_telemetry_at = None
+                self._pending_pir_motion_at = None
+                self._door_timeout_applied = None
+                self._door_timeout_last_sent = None
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        if not self._stop_event.is_set():
+            logger.warning("Arduino connection lost (%s); retrying every %.0f second", reason, _ARDUINO_RECONNECT_SEC)
+
     def _arduino_serial_loop(self) -> None:
-        """Continuously read JSON telemetry frames from Arduino Mega over USB Serial."""
+        """Reconnect on USB errors or missing valid sensor telemetry."""
+        last_valid_at = time.monotonic()
+        awaiting_telemetry = True
         while not self._stop_event.is_set():
-            try:
-                if self._serial_conn is None:
+            conn = self._serial_conn
+            if conn is None:
+                try:
                     import serial
 
                     for port in self._candidate_serial_ports():
                         try:
-                            self._serial_conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
-                            break
-                        except Exception:
+                            conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
+                        except Exception as exc:
+                            logger.debug("Arduino reconnect failed on %s: %s", port, exc)
                             continue
-                    if self._serial_conn is None:
-                        self._stop_event.wait(1.0)
-                        continue
-                raw = self._serial_conn.readline()
-                if not raw:
-                    continue
-                if isinstance(raw, (bytes, bytearray)):
-                    line = raw.decode("utf-8", errors="ignore")
-                else:
-                    line = str(raw)
-                self._process_arduino_line(line)
-            except Exception as exc:
-                if not self._stop_event.is_set():
-                    logger.debug("Arduino serial read error: %s", exc)
-                    conn = self._serial_conn
-                    self._serial_conn = None
-                    self._door_timeout_applied = None
-                    try:
-                        if conn is not None:
+                        if self._stop_event.is_set():
                             conn.close()
-                    except Exception:
-                        pass
-                    self._stop_event.wait(1.0)
+                            return
+                        with self._lock:
+                            self._serial_conn = conn
+                            self._is_pi = True
+                            self._last_telemetry_at = None
+                            self._door_timeout_applied = None
+                            self._door_timeout_last_sent = None
+                        last_valid_at = time.monotonic()
+                        awaiting_telemetry = True
+                        logger.info("Arduino serial port reopened on %s; waiting for valid telemetry", port)
+                        break
+                except Exception as exc:
+                    logger.debug("Arduino reconnect discovery failed: %s", exc)
+                if self._serial_conn is None:
+                    self._stop_event.wait(_ARDUINO_RECONNECT_SEC)
+                    continue
+
+            try:
+                raw = conn.readline()
+                if raw:
+                    line = raw.decode("utf-8", errors="ignore") if isinstance(raw, (bytes, bytearray)) else str(raw)
+                    self._process_arduino_line(line)
+                with self._lock:
+                    telemetry_at = self._last_telemetry_at
+                if telemetry_at is not None and telemetry_at >= last_valid_at:
+                    if awaiting_telemetry:
+                        logger.info("Arduino communication confirmed: valid telemetry received")
+                        awaiting_telemetry = False
+                    last_valid_at = telemetry_at
+                if time.monotonic() - last_valid_at >= _ARDUINO_TELEMETRY_TIMEOUT_SEC:
+                    raise TimeoutError("no valid telemetry for 5 seconds")
+            except Exception as exc:
+                self._disconnect_arduino_serial(conn, exc)
+                self._stop_event.wait(_ARDUINO_RECONNECT_SEC)
 
     def _send_arduino_command(self, cmd: str) -> None:
-        """Write a newline-terminated command to Arduino Mega safely."""
+        """Send once; reconnect on failure without replaying door commands."""
         conn = self._serial_conn
         if conn is None:
             return
-        with self._serial_write_lock:
-            try:
+        try:
+            with self._serial_write_lock:
+                if self._serial_conn is not conn:
+                    return
                 conn.write(f"{cmd}\n".encode("utf-8"))
                 flush = getattr(conn, "flush", None)
                 if callable(flush):
                     flush()
-            except Exception as exc:
-                logger.warning("Failed to send command %r to Arduino: %s", cmd, exc)
+        except Exception as exc:
+            logger.warning("Failed to send command %r to Arduino: %s", cmd, exc)
+            self._disconnect_arduino_serial(conn, exc)
 
     def _relay_coil_state(self, device_id: str, logical_state: bool) -> bool:
         """Translate logical device state into physical relay coil excitation.
@@ -1040,5 +1084,5 @@ class HardwareManager:
             if thread is not None and thread.is_alive():
                 thread.join(timeout=1.0)
         with self._lock:
-            if self._is_pi:
-                self._cleanup_gpio()
+            # The discovery worker can own a port before physical mode starts.
+            self._cleanup_gpio()
