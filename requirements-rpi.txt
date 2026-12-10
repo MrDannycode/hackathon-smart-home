@@ -1,12 +1,25 @@
--r requirements.txt
+# Raspberry Pi 4 requirements.
+# Create the venv WITH system packages so apt's picamera2/libcamera are visible:
+#   sudo apt install -y python3-picamera2 python3-opencv python3-numpy python3-lgpio
+#   python3 -m venv --system-site-packages .venv
+#
+# numpy and OpenCV come from apt on purpose: a pip numpy/opencv inside the venv
+# shadows the apt numpy that picamera2/simplejpeg were built against, and then
+# `from picamera2 import Picamera2` fails and the app silently uses the
+# synthetic camera.
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+pyserial>=3.5
+pillow>=10.0.0
+pytest>=8.0.0
+httpx>=0.27.0
 gpiozero>=2.0.1
 lgpio>=0.2.2.0
 adafruit-circuitpython-dht>=4.0.0
 smbus2>=0.4.3
 spidev>=3.6
 mfrc522>=0.0.7
-# On Raspberry Pi OS Bookworm/Bullseye:
 # - Arduino Mega USB Serial bridge is auto-detected on /dev/ttyACM0 or /dev/ttyUSB0 (115200 baud)
 # - If using direct RPi4 GPIO/I2C/SPI instead of Arduino: enable I2C & SPI via `sudo raspi-config`
 # - If mfrc522 needs RPi.GPIO compatibility on Bookworm: sudo apt install -y python3-rpi-lgpio
-# - picamera2 is typically installed via apt: sudo apt install -y python3-picamera2

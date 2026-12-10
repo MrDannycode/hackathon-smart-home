@@ -16,6 +16,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import threading
 import time
 import uuid
@@ -134,12 +135,27 @@ class CameraManager:
             return
 
         # 1. Try Picamera2 (Raspberry Pi CSI Camera)
+        picam = None
         try:
             from picamera2 import Picamera2  # type: ignore
 
+            if not Picamera2.global_camera_info():
+                raise RuntimeError(
+                    "libcamera sees no CSI camera (check ribbon cable / "
+                    "`rpicam-hello --list-cameras`)"
+                )
             picam = Picamera2()
+            # Picamera2 names formats after the libcamera/DRM convention:
+            # "BGR888" yields arrays in [R, G, B] order (what PIL expects),
+            # "RGB888" yields [B, G, R]. Using RGB888 swapped red and blue.
+            kwargs: dict[str, Any] = {}
+            transform = self._picamera_transform()
+            if transform is not None:
+                kwargs["transform"] = transform
             config = picam.create_video_configuration(
-                main={"size": (self._width, self._height), "format": "RGB888"}
+                main={"size": (self._width, self._height), "format": "BGR888"},
+                controls={"FrameRate": float(self._fps)},
+                **kwargs,
             )
             picam.configure(config)
             picam.start()
@@ -147,7 +163,14 @@ class CameraManager:
             self._backend_name = "picamera2"
             return
         except Exception as exc:
-            logger.debug("Picamera2 unavailable (%s)", exc)
+            # Release a half-initialised camera, otherwise libcamera keeps it
+            # locked ("Device or resource busy") until the process exits.
+            if picam is not None:
+                try:
+                    picam.close()
+                except Exception:
+                    pass
+            logger.warning("Picamera2 unavailable: %s", exc)
 
         # 2. Try OpenCV webcam
         if cv2 is not None:
@@ -163,13 +186,26 @@ class CameraManager:
                         return
                 cap.release()
             except Exception as exc:
-                logger.debug("OpenCV webcam unavailable (%s)", exc)
+                logger.warning("OpenCV webcam unavailable: %s", exc)
 
         # 3. Fallback to synthetic generator
+        logger.warning("No physical camera found; using synthetic camera frames")
         self._backend_name = "synthetic"
+
+    @staticmethod
+    def _picamera_transform() -> Any:
+        """Optional flip from CAMERA_HFLIP / CAMERA_VFLIP (both = rotate 180)."""
+        hflip = os.getenv("CAMERA_HFLIP", "").strip().lower() in {"1", "true", "yes", "on"}
+        vflip = os.getenv("CAMERA_VFLIP", "").strip().lower() in {"1", "true", "yes", "on"}
+        if not (hflip or vflip):
+            return None
+        from libcamera import Transform  # type: ignore
+
+        return Transform(hflip=int(hflip), vflip=int(vflip))
 
     def _capture_loop(self) -> None:
         interval = 1.0 / max(1, self._fps)
+        errors = 0
         while self._running:
             t0 = time.monotonic()
             try:
@@ -177,7 +213,11 @@ class CameraManager:
                 with self._lock:
                     self._last_frame_jpeg = jpeg
             except Exception as exc:
-                logger.debug("Camera capture error: %s", exc)
+                errors += 1
+                if errors in (1, 10) or errors % 100 == 0:
+                    logger.warning("Camera capture error (%d): %s", errors, exc)
+            else:
+                errors = 0
             elapsed = time.monotonic() - t0
             sleep_for = interval - elapsed
             if sleep_for > 0:

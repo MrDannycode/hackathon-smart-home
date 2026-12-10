@@ -18,12 +18,18 @@ Open `http://127.0.0.1:8000` in your browser.
 ## Raspberry Pi 4 Deployment
 
 ```bash
-sudo apt update && sudo apt install -y python3-picamera2 python3-lgpio
+sudo apt update && sudo apt install -y python3-picamera2 python3-opencv python3-numpy python3-lgpio
 python3 -m venv --system-site-packages .venv
 source .venv/bin/activate
 pip install -r requirements-rpi.txt
 python -m backend.main
 ```
+
+Camera check: `rpicam-hello --list-cameras` must list the camera, and
+`curl -s localhost:8000/api/health` must report `"camera_backend":"picamera2"`.
+If the server logs `Picamera2 unavailable: ...`, the reason is in that line.
+Only one process can use the CSI camera at a time (stop `rpicam-*` first).
+Mounted upside down? Start with `CAMERA_HFLIP=1 CAMERA_VFLIP=1`.
 
 ### Optional Remote PIN Protection
 When exposing port `8000` outside your LAN (e.g. via tunnel):
