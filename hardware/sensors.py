@@ -437,8 +437,12 @@ class HardwareManager:
                 if isinstance(payload.get(light), bool):
                     self._devices[light] = payload[light]
 
-            # A ventilation reading must not overwrite the door's reported state.
-            if gas_i > 450 and self._arduino_relay_device not in (*LIGHT_DEVICE_IDS, "door_lock"):
+            # Use the actual D7 output reported by current firmware. Gas readings
+            # are inputs to backend rules, not confirmation that the relay is ON.
+            if isinstance(payload.get("fan_relay"), bool):
+                self._devices["fan_relay"] = payload["fan_relay"]
+            elif gas_i > 450 and self._arduino_relay_device not in (*LIGHT_DEVICE_IDS, "door_lock"):
+                # Compatibility with legacy firmware that omitted relay state.
                 self._devices[self._arduino_relay_device] = True
 
         return True
@@ -985,7 +989,7 @@ class HardwareManager:
                 elif device_id in LIGHT_DEVICE_IDS:
                     suffix = "ON" if target_state else "OFF"
                     self._send_arduino_command(f"{device_id.upper()}_{suffix}")
-                elif device_id == self._arduino_relay_device:
+                elif device_id == "fan_relay":
                     self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
             elif self._is_pi and device_id in self._gpio_relays:
                 relay = self._gpio_relays[device_id]

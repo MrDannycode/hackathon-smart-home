@@ -14,6 +14,7 @@ dependența **Adafruit Unified Sensor**. Serial: **115200 baud**.
 | PIR OUT | D3 |
 | Releu încuietoare | D4 |
 | Gaz AO | A0 |
+| LED reprezentand releul ventilatorului | D7 |
 | RC522 SDA/SS | D48 |
 | RC522 RST | D49 |
 | RC522 SPI | MOSI D51, MISO D50, SCK D52 |
@@ -109,3 +110,19 @@ patru iesiri noi este raportata in fiecare mesaj complet prin `kitchen_light`,
 `bedroom_light`, `front_light`, `garden_light` (booleeni). Telemetria placii
 corecteaza starea din aplicatie, inclusiv dupa reset. Incarca acest sketch pe
 Mega, reporneste backendul si reincarca pagina cu Ctrl+F5 pentru testul fizic.
+
+## Ventilator reprezentat prin LED pe D7
+
+`fan_relay` reprezinta iesirea de ventilatie separata de incuietoare:
+- `RELAY_ON` aprinde LED-ul de pe D7 (HIGH).
+- `RELAY_OFF` stinge LED-ul de pe D7 (LOW).
+- La pornire sau reset, iesirea D7 este oprita.
+- `fan_relay: true/false` din telemetrie confirma starea iesirii catre interfata.
+
+Butonul ventilatorului din bucatarie si regulile existente de temperatura/gaz
+folosesc aceeasi iesire. Arduino nu actioneaza local ventilatorul pe baza gazului;
+backendul aplica pragurile si timpul de oprire configurate. Un nivel mare de gaz
+nu este tratat drept confirmare ca iesirea D7 s-a activat.
+`LOCK` si `UNLOCK` controleaza doar D4, fara sa schimbe ventilatia.
+LED-ul arata comanda de releu, nu confirma rotatia unui ventilator real.
+Incarca din nou sketch-ul, inchide Serial Monitor si reporneste backendul.

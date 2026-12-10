@@ -8,6 +8,7 @@
 #define DHTTYPE DHT11
 #define PIR_PIN 3
 #define RELAY_PIN 4
+#define FAN_RELAY_PIN 7
 #define GAS_PIN A0
 
 // Enable only after wiring a physical reed switch. RFID is not a door contact.
@@ -37,6 +38,7 @@ String lastRfid = "NONE";
 String presentUid = "";
 
 bool doorUnlocked = false;
+bool fanRelayOn = false;
 bool authorizedCardPresent = false;
 bool relockPending = false;
 bool livingLightOn = false;
@@ -235,6 +237,11 @@ bool handleRoomLightCommand(const char* command) {
   return false;
 }
 
+void setFanRelay(bool enabled) {
+  fanRelayOn = enabled;
+  digitalWrite(FAN_RELAY_PIN, enabled ? HIGH : LOW);
+}
+
 void processCommand(const char* command) {
   if (handleRoomLightCommand(command)) return;
   if (strcmp(command, "LOCK") == 0) {
@@ -250,6 +257,10 @@ void processCommand(const char* command) {
     if (!authorizedCardPresent) {
       startRelockTimer(millis());
     }
+  } else if (strcmp(command, "RELAY_ON") == 0) {
+    setFanRelay(true);
+  } else if (strcmp(command, "RELAY_OFF") == 0) {
+    setFanRelay(false);
   } else if (strcmp(command, "LIVING_LIGHT_ON") == 0) {
     setLightState(livingLightOn, true);
   } else if (strcmp(command, "LIVING_LIGHT_OFF") == 0) {
@@ -272,8 +283,7 @@ void processCommand(const char* command) {
     }
   }
 
-  // RELAY_ON si RELAY_OFF sunt ignorate intentionat.
-  // Acest releu apartine exclusiv incuietorii.
+  // RELAY_ON/OFF control ventilation on D7, independently of the D4 lock.
 }
 
 void handleSerialCommands() {
@@ -370,6 +380,8 @@ void sendTelemetry() {
   Serial.print(livingLightOn ? F("true") : F("false"));
   Serial.print(F(",\"hallway_light\":"));
   Serial.print(hallwayLightOn ? F("true") : F("false"));
+  Serial.print(F(",\"fan_relay\":"));
+  Serial.print(fanRelayOn ? F("true") : F("false"));
   for (byte i = 0; i < ROOM_LIGHT_COUNT; i++) {
     Serial.print(F(",\""));
     Serial.print(roomLights[i].deviceId);
@@ -389,6 +401,10 @@ void setup() {
   // Stabilim starea initiala inainte de activarea iesirii.
   digitalWrite(RELAY_PIN, RELAY_LOCKED);
   pinMode(RELAY_PIN, OUTPUT);
+
+  // Active-HIGH LED representing the ventilation relay; OFF after reset.
+  digitalWrite(FAN_RELAY_PIN, LOW);
+  pinMode(FAN_RELAY_PIN, OUTPUT);
 
   // The shared L/D13 indicator represents the two logical lights during tests.
   digitalWrite(LED_BUILTIN, LOW);
