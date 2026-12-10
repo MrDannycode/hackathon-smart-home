@@ -50,6 +50,22 @@ DEFAULT_RULES: tuple[dict[str, object], ...] = (
         "threshold": None,
         "unit": None,
     },
+    {
+        "id": "fall_alert",
+        "name": "Detecție cădere",
+        "description": "Critical alert when the camera sees a person fall and stay on the floor (no images stored)",
+        "enabled": True,
+        "threshold": None,
+        "unit": None,
+    },
+    {
+        "id": "inactivity_alert",
+        "name": "Alertă inactivitate",
+        "description": "Warn when no movement is seen at home for longer than the threshold",
+        "enabled": True,
+        "threshold": 30.0,
+        "unit": "min",
+    },
 )
 
 

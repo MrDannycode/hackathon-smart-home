@@ -5,8 +5,10 @@ Selection priority:
 2. OpenCV VideoCapture(0) (USB / laptop webcam)
 3. Synthetic live MJPEG test generator (headless / no webcam)
 
-Includes lightweight frame-differencing motion detection, an optional
-person-detection hook, and JPEG snapshot capture for security events.
+Includes lightweight frame-differencing motion detection, anonymous activity
+metadata (person present, motion level, posture, inactivity, fall flag) computed
+in RAM by ``hardware.vision.ActivityAnalyzer``, and JPEG snapshot capture for
+security events.
 """
 
 from __future__ import annotations
@@ -19,10 +21,12 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+from hardware.vision import ActivityAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +46,9 @@ class CameraManager:
         height: int = 360,
         fps: int = 12,
         prefer_synthetic: bool = False,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._clock = clock
         self._snapshot_dir = Path(snapshot_dir)
         self._snapshot_dir.mkdir(parents=True, exist_ok=True)
         self._width = width
@@ -59,6 +65,10 @@ class CameraManager:
         self._motion_detected = False
         self._last_real_frame_at: float | None = None
         self._simulated_motion_until = 0.0
+        self._analyzer = ActivityAnalyzer(clock=clock)
+        self._sim_fall_started_at: float | None = None
+        self._sim_fall_stand_seconds = 1.5
+        self._sim_fall_duration = 25.0
         self._last_frame_jpeg: bytes = b""
         self._running = False
         self._worker_thread: threading.Thread | None = None
@@ -190,10 +200,18 @@ class CameraManager:
             return self._render_synthetic_jpeg()
 
         self._evaluate_motion(frame_rgb)
+        self._analyze_activity(frame_rgb)
         with self._lock:
             self._last_real_frame_at = time.monotonic()
         self._overlay_hud(frame_rgb)
         return self._encode_rgb_to_jpeg(frame_rgb)
+
+    def _analyze_activity(self, frame: np.ndarray) -> None:
+        """Feed the anonymous activity analyzer; never let it break capture."""
+        try:
+            self._analyzer.update(frame)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug("Activity analysis error: %s", exc)
 
     def _evaluate_motion(self, frame_rgb: np.ndarray) -> None:
         """Lightweight frame-differencing motion detection hook."""
@@ -272,15 +290,25 @@ class CameraManager:
         # Doorway outline
         draw.rectangle([265, 95, 375, 210], outline=(71, 85, 105), width=2)
 
-        now_mono = time.monotonic()
+        now_mono = self._clock()
         sim_motion = now_mono < self._simulated_motion_until
+        fall_phase = self._sim_fall_phase(now_mono)
 
         # Animated scanner / patrol dot
         t = now_mono * 1.4
         px = int(w / 2 + math.sin(t) * 110)
         py = int(245 + math.cos(t * 0.7) * 20)
 
-        if sim_motion:
+        show_dot = False
+        if fall_phase == "standing":
+            fx, fy = w // 2, 245
+            draw.ellipse([fx - 20, fy - 120, fx + 20, fy - 80], fill=(248, 113, 113))
+            draw.rectangle([fx - 27, fy - 76, fx + 27, fy + 30], fill=(239, 68, 68))
+        elif fall_phase == "lying":
+            fx, fy = w // 2, 262
+            draw.ellipse([fx - 92, fy - 20, fx - 50, fy + 20], fill=(248, 113, 113))
+            draw.rectangle([fx - 48, fy - 20, fx + 88, fy + 22], fill=(239, 68, 68))
+        elif sim_motion:
             # Draw prominent person/motion bounding box
             box_x1, box_y1 = px - 36, py - 85
             box_x2, box_y2 = px + 36, py + 20
@@ -289,6 +317,12 @@ class CameraManager:
             draw.rectangle([px - 18, py - 48, px + 18, py + 10], fill=(239, 68, 68))
             draw.text((box_x1, max(36, box_y1 - 16)), "MOTION / PERSON 94%", fill=(252, 165, 165))
         else:
+            show_dot = True
+
+        # Anonymous activity analysis sees the scene without the cosmetic patrol
+        # dot and the HUD, so only a (simulated) person changes the result.
+        self._analyze_activity(np.asarray(img)[34:])
+        if show_dot:
             draw.ellipse([px - 5, py - 5, px + 5, py + 5], fill=(56, 189, 248))
 
         # Top HUD bar
@@ -301,6 +335,21 @@ class CameraManager:
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=78)
         return buf.getvalue()
+
+    def _sim_fall_phase(self, now: float) -> str:
+        """Return 'standing', 'lying' or 'none' for the simulated fall scenario."""
+        started = self._sim_fall_started_at
+        if started is None:
+            return "none"
+        elapsed = now - started
+        if elapsed < 0:
+            return "none"
+        if elapsed < self._sim_fall_stand_seconds:
+            return "standing"
+        if elapsed < self._sim_fall_stand_seconds + self._sim_fall_duration:
+            return "lying"
+        self._sim_fall_started_at = None
+        return "none"
 
     @staticmethod
     def _encode_rgb_to_jpeg(frame_rgb: np.ndarray) -> bytes:
@@ -315,12 +364,45 @@ class CameraManager:
             if duration_sec <= 0:
                 self._simulated_motion_until = 0.0
             else:
-                self._simulated_motion_until = time.monotonic() + duration_sec
+                self._simulated_motion_until = self._clock() + duration_sec
+
+    def simulate_fall(self, duration_sec: float = 25.0, stand_seconds: float = 1.5) -> None:
+        """Demo: a person stands, then collapses and stays on the floor.
+
+        With the synthetic camera this runs through the real analysis pipeline.
+        With a physical camera the result is overlaid on the metadata and marked
+        ``simulated`` (a real camera cannot be told to show a fall).
+        """
+        with self._lock:
+            self._analyzer.clear_fall()
+            self._sim_fall_stand_seconds = max(0.2, float(stand_seconds))
+            self._sim_fall_duration = max(1.0, float(duration_sec))
+            self._sim_fall_started_at = self._clock()
+
+    def reset_simulation(self) -> None:
+        """Stop simulated motion/fall scenarios and clear the fall flag."""
+        with self._lock:
+            self._simulated_motion_until = 0.0
+            self._sim_fall_started_at = None
+            self._analyzer.clear_fall()
+
+    def get_activity(self) -> dict[str, object]:
+        """Return anonymous activity metadata (no image data)."""
+        with self._lock:
+            meta = self._analyzer.snapshot()
+            meta["simulated"] = self._backend_name == "synthetic"
+            started = self._sim_fall_started_at
+            if self._backend_name != "synthetic" and started is not None:
+                elapsed = self._clock() - started
+                confirm = self._analyzer.fall_confirm_seconds
+                if self._sim_fall_stand_seconds + confirm <= elapsed < self._sim_fall_stand_seconds + self._sim_fall_duration:
+                    meta.update(person_detected=True, posture="lying", fall_alert=True, simulated=True)
+            return meta
 
     def check_motion(self) -> bool:
         """Return True if camera motion or simulated motion is active."""
         with self._lock:
-            return self._motion_detected or (time.monotonic() < self._simulated_motion_until)
+            return self._motion_detected or (self._clock() < self._simulated_motion_until)
 
     def get_jpeg_frame(self) -> bytes:
         """Return the most recent JPEG-encoded camera frame."""

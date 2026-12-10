@@ -1,5 +1,4 @@
 -r requirements.txt
-pyserial>=3.5
 gpiozero>=2.0.1
 lgpio>=0.2.2.0
 adafruit-circuitpython-dht>=4.0.0

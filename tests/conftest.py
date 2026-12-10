@@ -6,6 +6,12 @@ from hardware.sensors import HardwareManager
 
 
 @pytest.fixture(autouse=True)
+def isolate_telegram(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("TELEGRAM_CHAT_ID", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolate_serial_hardware(monkeypatch):
     monkeypatch.delenv("ARDUINO_SERIAL_PORT", raising=False)
     monkeypatch.delenv("SIMULATION_MODE", raising=False)
