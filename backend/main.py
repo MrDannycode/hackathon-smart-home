@@ -30,6 +30,8 @@ from backend.auth import (
 from backend.config import Settings, get_settings
 from backend.database import Database, utc_now_iso
 from backend.models import (
+    AutomationSettings,
+    DemoModeRequest,
     AutomationRule,
     DeviceId,
     DeviceStates,
@@ -59,9 +61,7 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
     camera: CameraManager = app.state.camera
     db: Database = app.state.db
 
-    sensors_raw = hardware.read_sensors()
-    # Combine PIR motion and camera motion cleanly for UI visibility
-    sensors_raw["motion_detected"] = bool(sensors_raw["motion_detected"]) or camera.check_motion()
+    sensors_raw, sensor_connection = hardware.get_real_sensor_state()
     devices_raw = hardware.get_devices()
 
     return SystemSnapshot(
@@ -71,9 +71,17 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
         hardware_mode="simulation" if hardware.is_simulation else "raspberry_pi",
         camera_backend=camera.backend_name,
         sensors=SensorReadings(**sensors_raw),
+        sensor_connection=sensor_connection,
         devices=DeviceStates(**devices_raw),
         rules=db.list_rules(),
         recent_events=db.list_events(limit=25),
+        automation_settings=db.get_automation_settings(),
+        demo_mode=db.get_demo_mode(),
+        effective_automation_settings=db.get_effective_automation_settings(),
+        door_unlock_seconds_applied=(
+            None if sensor_connection["source"] == "arduino" and not sensor_connection["connected"]
+            else hardware.door_unlock_seconds_applied
+        ),
     )
 
 
@@ -97,16 +105,38 @@ async def sensor_automation_loop(app: FastAPI) -> None:
 
     while True:
         try:
-            sensors = hardware.read_sensors()
+            if hardware.is_simulation:
+                sensors = hardware.read_sensors()
+                cam_motion = camera.check_motion()
+                motion_inputs_available = True
+            else:
+                sensors, connection = hardware.get_real_sensor_state()
+                gas_age = connection["sensor_age_seconds"]["gas_level"]
+                if gas_age is None or gas_age >= 2.0:
+                    sensors["gas_level"] = None
+                age = connection["sensor_age_seconds"]["motion_detected"]
+                pir_available = age is not None and age < 2.0 and sensors["motion_detected"] is not None
+                pir_event = hardware.consume_pir_motion()
+                cam_available, cam_motion = camera.get_real_motion()
+                if not pir_available:
+                    sensors["motion_detected"] = None
+                elif pir_event:
+                    sensors["motion_detected"] = True
+                pir_expected = connection["source"] != "unavailable"
+                motion_inputs_available = (
+                    (pir_available or cam_available) and (not pir_expected or pir_available)
+                    and (not camera.has_physical_camera or cam_available)
+                )
             devices = hardware.get_devices()
             mode = db.get_mode()
-            cam_motion = camera.check_motion()
+            hardware.configure_door_timeout(db.get_effective_automation_settings().door_unlock_seconds)
 
             new_events = rules_engine.evaluate(
                 mode=mode,
                 sensors=sensors,
                 devices=devices,
                 camera_motion=cam_motion,
+                motion_inputs_available=motion_inputs_available,
             )
 
             alarm_active = db.get_alarm_active()
@@ -160,6 +190,7 @@ def create_app(
         )
 
         loop_task = asyncio.create_task(sensor_automation_loop(app))
+        logger.info("Application directory: %s", Path(__file__).resolve().parent.parent)
         logger.info(
             "Smart Home server started (port=%s, remote_pin=%s, hardware=%s, camera=%s)",
             cfg.port,
@@ -275,8 +306,32 @@ def create_app(
     ) -> dict[str, object]:
         hw: HardwareManager = request.app.state.hardware
         devices = hw.set_device(device_id, payload.state)
+        if device_id == "hallway_light":
+            request.app.state.rules_engine.manual_hallway_control(payload.state)
         await broadcast_state(request.app)
         return {"device_id": device_id, "state": payload.state, "devices": devices}
+
+    @app.get("/api/settings", response_model=AutomationSettings, dependencies=[Depends(require_auth)])
+    async def get_automation_settings(request: Request) -> AutomationSettings:
+        return request.app.state.db.get_automation_settings()
+
+    @app.put("/api/settings", response_model=AutomationSettings, dependencies=[Depends(require_auth)])
+    async def save_automation_settings(payload: AutomationSettings, request: Request) -> AutomationSettings:
+        request.app.state.db.set_automation_settings(payload)
+        request.app.state.hardware.configure_door_timeout(
+            request.app.state.db.get_effective_automation_settings().door_unlock_seconds
+        )
+        await broadcast_state(request.app)
+        return payload
+
+    @app.put("/api/demo", dependencies=[Depends(require_auth)])
+    async def set_demo_mode(payload: DemoModeRequest, request: Request) -> dict[str, object]:
+        db: Database = request.app.state.db
+        db.set_demo_mode(payload.enabled)
+        effective = db.get_effective_automation_settings()
+        request.app.state.hardware.configure_door_timeout(effective.door_unlock_seconds)
+        await broadcast_state(request.app)
+        return {"enabled": payload.enabled, "effective_automation_settings": effective.model_dump()}
 
     @app.post("/api/alarm/reset", dependencies=[Depends(require_auth)])
     async def reset_alarm(request: Request) -> dict[str, bool]:

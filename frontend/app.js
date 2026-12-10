@@ -94,6 +94,8 @@ function smartHomeApp() {
     ws: null,
     wsReconnectTimer: null,
     videoStreamKey: Date.now(),
+    sensorTimer: null,
+    clockTimer: null,
 
     // Backend-synced state (SystemSnapshot)
     mode: "home",
@@ -101,12 +103,15 @@ function smartHomeApp() {
     sosActive: false,
     hardwareMode: "simulation",
     cameraBackend: "synthetic",
+    sensorConnection: { source: "unavailable", telemetry_age_seconds: null, sensor_age_seconds: {} },
+    sensorReceivedAt: null,
+    sensorNow: performance.now(),
     sensors: {
-      temperature: 22.5,
-      humidity: 46.0,
-      gas_level: 110.0,
-      motion_detected: false,
-      door_open: false,
+      temperature: null,
+      humidity: null,
+      gas_level: null,
+      motion_detected: null,
+      door_open: null,
     },
     devices: {
       living_light: false,
@@ -115,16 +120,23 @@ function smartHomeApp() {
       door_lock: true,
     },
     rules: [],
-    backendEvents: [],
-    localAlerts: [],
-    suppressedBackendEventIds: [],
-    deletedSnapshots: [],
-
-    // Gas auto-ventilation hysteresis thresholds (kitchen fan_relay)
-    gasAutoStartThreshold: 400,
-    gasAutoStopThreshold: 200,
-    gasAutoVentActive: false,
-    lastAutoVentRequestAt: 0,
+    events: [],
+    automationSettings: {},
+    settingsForm: {},
+    settingsDirty: false,
+    settingsBusy: false,
+    demoMode: false,
+    demoBusy: false,
+    effectiveSettings: {},
+    doorTimeoutApplied: null,
+    settingFields: [
+      { key: "gas_fan_off_seconds", label: "Ventilator: oprire după scăderea gazului", max: 3600, editableInDemo: true },
+      { key: "hallway_home_seconds", label: "Hol: inactivitate Acasă", max: 3600 },
+      { key: "hallway_night_seconds", label: "Hol: inactivitate Noapte", max: 3600 },
+      { key: "hallway_away_seconds", label: "Hol: inactivitate Plecat", max: 3600 },
+      { key: "hallway_manual_off_seconds", label: "Pauză după stingere manuală", min: 0, max: 3600 },
+      { key: "door_unlock_seconds", label: "Timp de deblocare a încuietorii", max: 120 },
+    ],
 
     // UI-only room lights & bathroom fan
     uiLights: {
@@ -194,179 +206,35 @@ function smartHomeApp() {
       this.loadLocalStorageState();
       this.selectedWeekday = this.effectiveWeekdayIdx;
       this.updateClock();
-      setInterval(() => this.updateClock(), 1000);
+      this.clockTimer = setInterval(() => this.updateClock(), 1000);
+      this.sensorTimer = setInterval(() => { this.sensorNow = performance.now(); }, 100);
       await this.checkAuthAndConnect();
     },
 
-    realWeekdayIdx() {
-      const d = new Date().getDay();
-      return d === 0 ? 6 : d - 1;
+    destroy() {
+      clearInterval(this.sensorTimer);
+      clearInterval(this.clockTimer);
+      this.disconnectWebSocket();
     },
 
-    realTodayKey() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, "0");
-      const d = String(now.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
+    sensorAge(age) {
+      if (age === null || age === undefined || this.sensorReceivedAt === null) return Infinity;
+      return age + Math.max(0, this.sensorNow - this.sensorReceivedAt) / 1000;
     },
 
-    loadLocalStorageState() {
-      try {
-        const rawSched = localStorage.getItem(SCHEDULE_STORAGE_KEY);
-        if (rawSched) {
-          const parsed = JSON.parse(rawSched);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            this.scheduleItems = parsed.map((it) => ({
-              id: it.id || `sched_${Math.random().toString(36).slice(2, 8)}`,
-              time: it.time || it.startTime || "08:30",
-              title: String(it.title || "Eveniment"),
-              description: String(it.description || ""),
-              days: Array.isArray(it.days) && it.days.length > 0 ? it.days : [0, 1, 2, 3, 4, 5, 6],
-            }));
-          }
-        }
-      } catch (_) {}
-
-      if (!Array.isArray(this.scheduleItems) || this.scheduleItems.length === 0) {
-        this.scheduleItems = DEFAULT_SCHEDULE.map((item) => ({ ...item, days: [...item.days] }));
-        this.saveScheduleStorage();
-      }
-
-      try {
-        const rawComp = localStorage.getItem(COMPLETED_TASKS_STORAGE_KEY);
-        if (rawComp) {
-          const parsed = JSON.parse(rawComp);
-          if (parsed && typeof parsed === "object") this.completedByDay = parsed;
-        }
-      } catch (_) {
-        this.completedByDay = {};
-      }
-
-      try {
-        const rawDism = localStorage.getItem(DISMISSED_TASKS_STORAGE_KEY);
-        if (rawDism) {
-          const parsed = JSON.parse(rawDism);
-          if (parsed && typeof parsed === "object") this.dismissedByDay = parsed;
-        }
-      } catch (_) {
-        this.dismissedByDay = {};
-      }
-
-      try {
-        const rawClock = localStorage.getItem(CLOCK_STORAGE_KEY);
-        if (rawClock) {
-          const c = JSON.parse(rawClock);
-          if (c && (c.mode === "system" || c.mode === "custom")) {
-            this.clockMode = c.mode;
-            if (typeof c.customDay === "number" && c.customDay >= 0 && c.customDay <= 6) {
-              this.customClockDay = c.customDay;
-            }
-            if (typeof c.customTime === "string" && /^\d{2}:\d{2}$/.test(c.customTime)) {
-              this.customClockTime = c.customTime;
-            }
-          }
-        }
-      } catch (_) {}
-
-      try {
-        const rawVent = localStorage.getItem(VENT_THRESHOLDS_STORAGE_KEY);
-        if (rawVent) {
-          const v = JSON.parse(rawVent);
-          if (v && typeof v.start === "number" && typeof v.stop === "number") {
-            this.gasAutoStartThreshold = v.start;
-            this.gasAutoStopThreshold = v.stop;
-          }
-        }
-      } catch (_) {}
-
-      try {
-        const rawDel = localStorage.getItem(DELETED_SNAPSHOTS_STORAGE_KEY);
-        if (rawDel) {
-          const arr = JSON.parse(rawDel);
-          if (Array.isArray(arr)) this.deletedSnapshots = arr;
-        }
-      } catch (_) {}
+    get arduinoDisconnected() {
+      return this.sensorConnection.source !== "gpio" &&
+        this.sensorAge(this.sensorConnection.telemetry_age_seconds) >= 2;
     },
 
-    saveScheduleStorage() {
-      try {
-        localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(this.scheduleItems));
-      } catch (_) {}
+    sensorValue(name) {
+      const age = this.sensorConnection.sensor_age_seconds[name];
+      return this.sensorAge(age) >= 5 ? null : this.sensors[name];
     },
 
-    saveCompletedStorage() {
-      try {
-        localStorage.setItem(COMPLETED_TASKS_STORAGE_KEY, JSON.stringify(this.completedByDay));
-      } catch (_) {}
-    },
-
-    saveDismissedStorage() {
-      try {
-        localStorage.setItem(DISMISSED_TASKS_STORAGE_KEY, JSON.stringify(this.dismissedByDay));
-      } catch (_) {}
-    },
-
-    saveClockStorage() {
-      try {
-        localStorage.setItem(
-          CLOCK_STORAGE_KEY,
-          JSON.stringify({
-            mode: this.clockMode,
-            customDay: this.customClockDay,
-            customTime: this.customClockTime,
-          })
-        );
-      } catch (_) {}
-    },
-
-    saveVentThresholdsStorage() {
-      try {
-        localStorage.setItem(
-          VENT_THRESHOLDS_STORAGE_KEY,
-          JSON.stringify({
-            start: Number(this.gasAutoStartThreshold),
-            stop: Number(this.gasAutoStopThreshold),
-          })
-        );
-      } catch (_) {}
-    },
-
-    saveDeletedSnapshotsStorage() {
-      try {
-        localStorage.setItem(
-          DELETED_SNAPSHOTS_STORAGE_KEY,
-          JSON.stringify(this.deletedSnapshots.slice(-200))
-        );
-      } catch (_) {}
-    },
-
-    // --- Clock Helpers ---
-    get effectiveWeekdayIdx() {
-      return this.clockMode === "custom" ? Number(this.customClockDay) : this.realWeekdayIdx();
-    },
-
-    get effectiveHHMM() {
-      if (this.clockMode === "custom" && /^\d{2}:\d{2}$/.test(this.customClockTime)) {
-        return this.customClockTime;
-      }
-      const now = new Date(this.nowMs);
-      return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-    },
-
-    get effectiveDayKey() {
-      if (this.clockMode === "custom") {
-        return `custom-${this.effectiveWeekdayIdx}`;
-      }
-      return this.realTodayKey();
-    },
-
-    get effectiveDayShort() {
-      return this.weekdays[this.effectiveWeekdayIdx]?.short || "";
-    },
-
-    get effectiveDayName() {
-      return this.weekdays[this.effectiveWeekdayIdx]?.name || "";
+    sensorNumber(name, decimals = 1) {
+      const value = this.sensorValue(name);
+      return typeof value === "number" && Number.isFinite(value) ? value.toFixed(decimals) : "--";
     },
 
     updateClock() {
@@ -1095,81 +963,59 @@ function smartHomeApp() {
       this.alarmActive = Boolean(snap.alarm_active);
       this.hardwareMode = snap.hardware_mode || "simulation";
       this.cameraBackend = snap.camera_backend || "synthetic";
-
-      if (snap.sensors) {
-        this.sensors = { ...this.sensors, ...snap.sensors };
-
-        // Optional direct RFID flag if Arduino/Pi bridge attaches it to sensors or snapshot
-        if (snap.sensors.rfid_authorized === true || snap.rfid_authorized === true) {
-          if (!this.adminUnlocked) {
-            this.adminUnlocked = true;
-            this.rfidState = "authorized";
-            this.rfidStatusText = "Admin Activ (Cartelă Validată)";
-            this.showToast("Cartelă RFID validată — Admin activat");
-          }
-        }
+      if (snap.sensors) this.sensors = { ...this.sensors, ...snap.sensors };
+      if (snap.sensor_connection) {
+        this.sensorConnection = snap.sensor_connection;
+        this.sensorReceivedAt = performance.now();
+        this.sensorNow = this.sensorReceivedAt;
       }
-
-      if (snap.devices) {
-        this.devices = { ...this.devices, ...snap.devices };
+      if (snap.devices) this.devices = { ...this.devices, ...snap.devices };
+      if (Array.isArray(snap.rules)) this.rules = snap.rules;
+      if (Array.isArray(snap.recent_events)) this.events = snap.recent_events;
+      if (snap.automation_settings) {
+        this.automationSettings = snap.automation_settings;
+        if (!this.settingsDirty) this.settingsForm = { ...snap.automation_settings };
       }
-      if (Array.isArray(snap.rules)) {
-        this.rules = snap.rules;
-      }
-      if (Array.isArray(snap.recent_events)) {
-        this.backendEvents = snap.recent_events;
-        this.detectRfidFromBackendEvents(snap.recent_events);
-      }
+      this.doorTimeoutApplied = snap.door_unlock_seconds_applied ?? null;
+      this.demoMode = Boolean(snap.demo_mode);
+      this.effectiveSettings = snap.effective_automation_settings || snap.automation_settings || {};
+    },
 
-      // Evaluate gas hysteresis auto-ventilation
-      await this.evaluateGasAutoVentilation();
-
-      // Automatic Emergency Wake-Up from Sleep Mode on PIR Detection (after 2.5s arming grace) OR immediate on Gas > high threshold (400)
-      if (this.sleepMode) {
-        const pirArmed = Date.now() - this.sleepEnteredAt >= 2500;
-        const pirAlert = pirArmed && Boolean(this.sensors.motion_detected);
-        const gasAlert = Number(this.sensors.gas_level) > Number(this.gasAutoStartThreshold || 400);
-        if (pirAlert || gasAlert) {
-          const reason = gasAlert
-            ? `Nivel critic Gaz (${Math.round(this.sensors.gas_level)} ppm > ${this.gasAutoStartThreshold} ppm)`
-            : "Detecție Mișcare PIR în modul Sleep";
-          this.pushLocalAlert({
-            event_type: "sleep_auto_wake",
-            severity: "critical",
-            message: `Auto-trezire Sleep Mode: ${reason}`,
-            snapshot_filename: null,
-          });
-          this.wakeFromSleep(reason);
-        }
+    async toggleDemoMode() {
+      if (this.demoBusy || this.settingsBusy) return;
+      this.demoBusy = true;
+      try {
+        const result = await this.apiFetch("/api/demo", {
+          method: "PUT", body: JSON.stringify({ enabled: !this.demoMode }),
+        });
+        this.demoMode = result.enabled;
+        this.effectiveSettings = result.effective_automation_settings;
+        this.showToast(this.demoMode ? "Mod demonstrație activ" : "Mod normal activ");
+      } catch (err) {
+        this.showToast(err.message);
+      } finally {
+        this.demoBusy = false;
       }
     },
 
-    detectRfidFromBackendEvents(evList) {
-      if (!Array.isArray(evList) || evList.length === 0) return;
-      const latestRfid = evList.find(
-        (e) =>
-          String(e.event_type || "").toLowerCase().includes("rfid") ||
-          String(e.message || "").toLowerCase().includes("rfid")
-      );
-      if (!latestRfid) return;
-      if (this.lastProcessedRfidEventId === latestRfid.id) return;
-      this.lastProcessedRfidEventId = latestRfid.id;
-
-      const msg = String(latestRfid.message || "").toLowerCase();
-      if (
-        msg.includes("unauthor") ||
-        msg.includes("neautoriz") ||
-        msg.includes("necunoscut") ||
-        msg.includes("denied") ||
-        msg.includes("invalid")
-      ) {
-        this.rfidState = "unauthorized";
-        this.rfidStatusText = "Cartelă Necunoscută";
-      } else if (!latestRfid.acknowledged) {
-        this.rfidState = "authorized";
-        this.rfidStatusText = "Admin Activ (Cartelă Validată)";
-        this.adminUnlocked = true;
-        this.showToast("Cartelă RFID validată — Admin activat");
+    async saveSettings() {
+      if (this.settingsBusy) return;
+      this.settingsBusy = true;
+      try {
+        const saved = await this.apiFetch("/api/settings", {
+          method: "PUT",
+          body: JSON.stringify(this.settingsForm),
+        });
+        this.automationSettings = saved;
+        if (!this.demoMode) this.effectiveSettings = saved;
+        else this.effectiveSettings = { ...this.effectiveSettings, gas_fan_off_seconds: saved.gas_fan_off_seconds };
+        this.settingsForm = { ...saved };
+        this.settingsDirty = false;
+        this.showToast("Setările au fost salvate");
+      } catch (err) {
+        this.showToast(err.message);
+      } finally {
+        this.settingsBusy = false;
       }
     },
 

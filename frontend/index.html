@@ -8,13 +8,12 @@
   <link rel="stylesheet" href="/styles.css" />
   <script src="/vendor/tailwind.min.js"></script>
   <script defer src="/vendor/alpine.min.js"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261210-fan-delay"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 antialiased overflow-x-hidden">
   <div
     x-data="smartHomeApp()"
-    x-init="init()"
-    class="kiosk-frame flex flex-col justify-between bg-slate-950 text-slate-100 overflow-x-hidden"
+    class="kiosk-frame min-h-screen flex flex-col justify-between bg-slate-950 text-slate-100"
   >
     <!-- Top Header Bar -->
     <header class="bg-slate-900/95 border-b border-slate-800 px-2.5 py-1 flex items-center justify-between gap-2 shrink-0 min-h-[48px]">
@@ -35,19 +34,11 @@
               <span x-text="wsConnected ? 'Live' : 'Sync'"></span>
             </span>
           </div>
-          <div class="flex items-center flex-wrap gap-1.5 text-[9px] text-slate-300">
-            <span class="px-1.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 font-bold uppercase">EDGE • ZERO-CLOUD</span>
-            <span class="font-bold tabular-nums text-white" x-text="`${effectiveDayShort} ${clockText}`"></span>
-            <span
-              class="px-1.5 rounded font-extrabold uppercase"
-              :class="clockMode === 'custom' ? 'bg-amber-500/25 text-amber-200 border border-amber-400/50' : 'bg-slate-800 text-slate-300 border border-slate-700'"
-              x-text="clockMode === 'custom' ? 'CEAS ADMIN' : 'SISTEM'"
-            ></span>
-            <span
-              x-show="adminUnlocked"
-              x-cloak
-              class="px-1.5 rounded bg-sky-500/25 border border-sky-400/50 text-sky-200 font-extrabold uppercase"
-            >ADMIN RFID</span>
+          <div class="flex items-center gap-2 text-[11px] text-slate-400">
+            <span x-text="clockText"></span>
+            <span>•</span>
+            <span class="uppercase" x-text="hardwareMode === 'raspberry_pi' ? 'RPi GPIO' : 'Sim Mode'"></span>
+            <span x-show="demoMode" x-cloak class="text-amber-300 font-bold">MOD TEST</span>
           </div>
         </div>
       </div>
@@ -99,59 +90,82 @@
     </div>
 
     <!-- Main Workspace Area -->
-    <main class="flex-1 min-h-0 overflow-y-auto kiosk-scroll p-1.5 sm:p-2">
-      <!-- TAB 1: DASHBOARD (800x480 Zero-Scroll Fit, NO Camera Feed) -->
-      <section x-show="activeTab === 'dashboard'" class="dashboard-grid">
-        <!-- Left Compact Sensor Strip (~19% screen width on 800x480) -->
-        <div class="grid grid-cols-3 sm:grid-cols-1 sm:grid-rows-3 gap-1.5 min-w-0 sm:h-full">
-          <!-- Temperatură -->
-          <div
-            class="bg-slate-900 border rounded-xl p-2 flex flex-col justify-between transition"
-            :class="(isTempHigh || isTempCold) ? 'border-amber-400/70 sensor-alert-glow' : 'border-slate-800'"
-          >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[10px] font-bold text-slate-300 truncate">Temperatură</span>
-              <span
-                class="px-1 py-0.2 rounded text-[8px] font-extrabold uppercase shrink-0"
-                :class="(isTempHigh || isTempCold) ? 'bg-amber-400 text-slate-950' : 'bg-sky-500/20 text-sky-300'"
-                x-text="tempBadgeText"
-              ></span>
+    <main class="flex-1 min-h-0 overflow-y-auto kiosk-scroll p-2.5 sm:p-3">
+      <!-- TAB 1: DASHBOARD (800x480 single-screen fit) -->
+      <section x-show="activeTab === 'dashboard'" class="h-full grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+        <!-- Left Column: Sensors + Actuators -->
+        <div class="sm:col-span-7 flex flex-col gap-2.5 min-w-0">
+          <div class="text-[11px] text-amber-300" x-show="arduinoDisconnected" x-cloak>Arduino deconectat</div>
+          <!-- Sensor Cards (3 metrics) -->
+          <div class="grid grid-cols-3 gap-2">
+            <!-- Temperature -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                <span>Temp</span>
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                  :class="sensorValue('temperature') > 28 ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/15 text-sky-300'"
+                  x-text="sensorValue('temperature') == null ? '--' : (sensorValue('temperature') > 28 ? 'Warm' : 'OK')"
+                ></span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-0.5">
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('temperature')"></span>
+                <span class="text-xs text-slate-400">°C</span>
+              </div>
             </div>
-            <div class="flex items-baseline gap-0.5">
-              <span class="text-lg sm:text-xl font-extrabold text-white tabular-nums leading-none" x-text="Number(sensors.temperature).toFixed(1)"></span>
-              <span class="text-[11px] font-bold text-slate-300">°C</span>
+
+            <!-- Humidity -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                <span>Humidity</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/15 text-cyan-300">RH</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-0.5">
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('humidity')"></span>
+                <span class="text-xs text-slate-400">%</span>
+              </div>
             </div>
-            <div class="h-1 w-full rounded-full bg-slate-800 overflow-hidden">
-              <div
-                class="h-full rounded-full meter-fill"
-                :class="(isTempHigh || isTempCold) ? 'bg-amber-400' : 'bg-sky-400'"
-                :style="`width: ${Math.max(8, Math.min(100, Math.round((Number(sensors.temperature) / 45) * 100)))}%`"
-              ></div>
+
+            <!-- Gas / Air Quality -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+              <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+                <span>Air / Gas</span>
+                <span
+                  class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                  :class="sensorValue('gas_level') > 300 ? 'bg-rose-500/25 text-rose-300' : 'bg-emerald-500/15 text-emerald-300'"
+                  x-text="sensorValue('gas_level') == null ? '--' : (sensorValue('gas_level') > 300 ? 'Alert' : 'Clean')"
+                ></span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-0.5">
+                <span class="text-xl sm:text-2xl font-bold text-white tabular-nums" x-text="sensorNumber('gas_level', 0)"></span>
+                <span class="text-xs text-slate-400">ppm</span>
+              </div>
             </div>
           </div>
 
-          <!-- Umiditate -->
-          <div
-            class="bg-slate-900 border rounded-xl p-2 flex flex-col justify-between transition"
-            :class="isHumidityAlert ? 'border-amber-400/70' : 'border-slate-800'"
-          >
-            <div class="flex items-center justify-between gap-1">
-              <span class="text-[10px] font-bold text-slate-300 truncate">Umiditate</span>
+          <!-- Live Binary Sensors Strip (PIR Motion & Door Reed Switch) -->
+          <div class="grid grid-cols-2 gap-2">
+            <div
+              class="rounded-xl px-3 py-2 border flex items-center justify-between text-xs font-semibold"
+              :class="sensorValue('motion_detected') ? 'bg-amber-500/15 border-amber-500/40 text-amber-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
+            >
+              <span>PIR Motion</span>
               <span
-                class="px-1 py-0.2 rounded text-[8px] font-extrabold uppercase shrink-0"
-                :class="isHumidityAlert ? 'bg-amber-400 text-slate-950' : 'bg-cyan-500/20 text-cyan-300'"
-                x-text="humidityBadgeText"
+                class="px-2 py-0.5 rounded-full text-[11px]"
+                :class="sensorValue('motion_detected') ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-400'"
+                x-text="sensorValue('motion_detected') == null ? '--' : (sensorValue('motion_detected') ? 'DETECTED' : 'Clear')"
               ></span>
             </div>
-            <div class="flex items-baseline gap-0.5">
-              <span class="text-lg sm:text-xl font-extrabold text-white tabular-nums leading-none" x-text="Number(sensors.humidity).toFixed(1)"></span>
-              <span class="text-[11px] font-bold text-slate-300">%</span>
-            </div>
-            <div class="h-1 w-full rounded-full bg-slate-800 overflow-hidden">
-              <div
-                class="h-full rounded-full meter-fill bg-cyan-400"
-                :style="`width: ${Math.max(8, Math.min(100, Math.round(Number(sensors.humidity))))}%`"
-              ></div>
+            <div
+              class="rounded-xl px-3 py-2 border flex items-center justify-between text-xs font-semibold"
+              :class="sensorValue('door_open') ? 'bg-rose-500/15 border-rose-500/40 text-rose-200' : 'bg-slate-900 border-slate-800 text-slate-300'"
+            >
+              <span>Front Door Sensor</span>
+              <span
+                class="px-2 py-0.5 rounded-full text-[11px]"
+                :class="sensorValue('door_open') ? 'bg-rose-500 text-white' : 'bg-slate-800 text-slate-400'"
+                x-text="sensorValue('door_open') == null ? '--' : (sensorValue('door_open') ? 'OPEN' : 'Closed')"
+              ></span>
             </div>
           </div>
 
@@ -509,28 +523,76 @@
         </div>
       </section>
 
-      <!-- TAB 3: CAMERĂ (Left: Main Door Live Feed + Door Button; Right: 2x3 Grid of 6 Camera Tiles) -->
-      <section x-show="activeTab === 'camera'" x-cloak class="sm:h-full grid grid-cols-1 sm:grid-cols-12 gap-2">
-        <!-- Left Half (~50%): Ușa de la intrare Live Feed + Deschide / Închide Ușa button -->
-        <div class="sm:col-span-6 bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col">
-          <div class="px-2.5 py-1.5 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
-              <span class="text-xs sm:text-sm font-extrabold text-white truncate">Ușa de la intrare • Live</span>
-            </div>
-            <button
-              type="button"
-              @click="captureSnapshot()"
-              :disabled="snapBusy"
-              class="touch-target btn-tactile px-3 py-1 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-extrabold text-xs shrink-0 disabled:opacity-50"
-            >
-              Captură
-            </button>
+      <!-- TAB 3: AUTOMATION RULES & HACKATHON SIMULATOR -->
+      <section x-show="activeTab === 'rules'" x-cloak class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <form @submit.prevent="saveSettings()" class="sm:col-span-12 bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h2 class="text-sm font-bold text-white">Temporizări: hol, încuietoare și ventilator</h2>
+          <button type="button" @click="toggleDemoMode()" :disabled="demoBusy || settingsBusy"
+            :aria-pressed="demoMode"
+            :class="demoMode ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-slate-100 border-slate-600'"
+            class="touch-target rounded-lg border px-4 py-2 mt-2 text-xs font-bold disabled:opacity-40"
+            x-text="demoMode ? 'TEST ACTIV — revino la normal' : 'Activează mod test'"></button>
+          <p x-show="demoMode" class="text-xs text-amber-200 mt-2">Test: hol 10 s Acasă, 5 s Noapte/Plecat; încuietoare 5 s. Fără pauză după stingerea manuală: mișcarea poate reaprinde holul la următoarea evaluare. Senzorii rămân reali.</p>
+          <p x-show="demoMode" class="text-xs text-slate-400 mt-1">Temporizările normale pentru hol și încuietoare sunt păstrate pentru dezactivarea testului. Timpul ventilatorului poate fi editat și în modul test.</p>
+          <p class="text-xs text-slate-400 mt-1">Mișcarea prelungește iluminatul. Cronometrul de inactivitate face pauză când lipsesc datele senzorilor.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            <template x-for="field in settingFields" :key="field.key">
+              <label class="flex items-center justify-between gap-2 text-xs text-slate-300">
+                <span x-text="field.label"></span>
+                <span class="flex items-center gap-1 shrink-0">
+                  <input type="number" :min="field.min ?? 1" :max="field.max" step="1" required
+                    :aria-label="field.label" x-model.number="settingsForm[field.key]"
+                    @input="settingsDirty = true" :disabled="settingsBusy || (demoMode && !field.editableInDemo) || demoBusy"
+                    class="touch-target w-20 rounded-lg bg-slate-800 border border-slate-600 px-2 py-2 text-white" />
+                  <span>s</span>
+                </span>
+              </label>
+            </template>
           </div>
-
-          <div class="relative bg-slate-950 aspect-video sm:aspect-auto sm:flex-1 sm:min-h-[150px] w-full flex items-center justify-center overflow-hidden">
-            <template x-if="isCameraStreamActive">
-              <img :src="videoFeedUrl" alt="Camera Ușa de la intrare" class="sm:absolute sm:inset-0 w-full h-full object-cover" />
+          <p class="text-xs text-slate-400 mt-3">Ventilator: timpul începe când gazul scade sub prag. O nouă depășire sau lipsa citirilor resetează numărătoarea. Temperatura ridicată poate menține ventilatorul pornit.</p>
+          <p class="text-xs text-slate-400 mt-3">RFID: reîncuierea începe după îndepărtarea cardului. Reglajul schimbă și durata cronometrului în curs; nu închide fizic ușa.</p>
+          <p class="text-xs mt-1" :class="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'text-emerald-300' : 'text-amber-300'"
+            x-text="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'Timp de deblocare confirmat: ' + doorTimeoutApplied + ' s' : 'Timp salvat; se așteaptă confirmarea încuietorii. Verifică legătura și versiunea programului Arduino.'"></p>
+          <div class="flex gap-2 mt-3">
+            <button type="submit" :disabled="settingsBusy || demoBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs font-bold bg-sky-600 text-white disabled:opacity-40">Salvează</button>
+            <button type="button" @click="settingsForm = { ...automationSettings }; settingsDirty = false" :disabled="settingsBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs bg-slate-800 text-slate-200 disabled:opacity-40">Renunță</button>
+          </div>
+        </form>
+        <!-- Rules List -->
+        <div class="sm:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
+          <h2 class="text-sm font-bold text-white">Automation Rules Engine</h2>
+          <div class="flex flex-col gap-2">
+            <template x-for="rule in rules" :key="rule.id">
+              <div class="bg-slate-950/70 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs sm:text-sm font-semibold text-white truncate" x-text="rule.name"></div>
+                  <div class="text-[11px] text-slate-400 truncate" x-text="rule.description"></div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <template x-if="rule.threshold !== null">
+                    <div class="flex items-center gap-1 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1">
+                      <button
+                        type="button"
+                        @click="updateRuleThreshold(rule, rule.unit === 'ppm' ? -25 : -1)"
+                        class="w-7 h-7 rounded bg-slate-800 text-slate-200 font-bold text-sm"
+                      >-</button>
+                      <span class="text-xs font-bold tabular-nums px-1 text-sky-300" x-text="`${rule.threshold}${rule.unit || ''}`"></span>
+                      <button
+                        type="button"
+                        @click="updateRuleThreshold(rule, rule.unit === 'ppm' ? 25 : 1)"
+                        class="w-7 h-7 rounded bg-slate-800 text-slate-200 font-bold text-sm"
+                      >+</button>
+                    </div>
+                  </template>
+                  <button
+                    type="button"
+                    @click="toggleRule(rule)"
+                    class="touch-target px-3 py-1.5 rounded-xl text-xs font-bold border transition"
+                    :class="rule.enabled ? 'bg-emerald-500 text-slate-950 border-emerald-400' : 'bg-slate-800 text-slate-400 border-slate-700'"
+                    x-text="rule.enabled ? 'ON' : 'OFF'"
+                  ></button>
+                </div>
+              </div>
             </template>
             <span x-show="!authenticated" class="text-xs text-slate-400 font-semibold">Stream blocat (autentificare necesară)</span>
           </div>

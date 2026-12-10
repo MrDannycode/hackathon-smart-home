@@ -65,6 +65,9 @@ def test_remote_pin_auth_bypass_rate_limit_and_ws(tmp_path: Path) -> None:
         # 1. External IP is blocked from protected endpoints, /video_feed, and /ws
         ext_headers = {"X-Forwarded-For": "203.0.113.50"}
         assert client.get("/api/status", headers=ext_headers).status_code == 401
+        assert client.get("/api/settings", headers=ext_headers).status_code == 401
+        assert client.put("/api/demo", headers=ext_headers, json={"enabled": True}).status_code == 401
+        assert client.put("/api/settings", headers=ext_headers, json={"door_unlock_seconds": 15}).status_code == 401
         assert client.get("/video_feed", headers=ext_headers).status_code == 401
 
         with pytest.raises(Exception):

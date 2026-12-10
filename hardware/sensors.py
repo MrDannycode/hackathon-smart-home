@@ -131,6 +131,13 @@ class HardwareManager:
 
     def __init__(self, simulation_mode: bool | None = None) -> None:
         self._lock = threading.RLock()
+        # Only successful physical readings may populate the sensor UI.
+        self._real_values: dict[str, float | bool] = {}
+        self._real_read_at: dict[str, float] = {}
+        self._last_telemetry_at: float | None = None
+        self._pending_pir_motion_at: float | None = None
+        self._door_timeout_applied: int | None = None
+        self._door_timeout_last_sent: tuple[int, float] | None = None
         self._arduino_port_override = os.getenv("ARDUINO_SERIAL_PORT", "").strip()
         if simulation_mode is None:
             self._is_pi = detect_raspberry_pi() or bool(self._arduino_port_override)
@@ -181,6 +188,7 @@ class HardwareManager:
 
         # Arduino Serial state
         self._serial_conn: Any = None
+        self._arduino_active = False
         self._serial_thread: threading.Thread | None = None
         self._serial_write_lock = threading.Lock()
         self._arduino_motion = False
@@ -208,6 +216,8 @@ class HardwareManager:
 
         if self._is_pi:
             self._init_hardware_backend()
+        elif simulation_mode is None and self._init_arduino_serial():
+            self._is_pi = True
         else:
             logger.info("HardwareManager initialized in SIMULATION mode")
 
@@ -219,6 +229,17 @@ class HardwareManager:
     def _init_hardware_backend(self) -> None:
         """Prefer Arduino Mega Serial bridge if attached; else use direct RPi4 GPIO."""
         if self._init_arduino_serial():
+            return
+        if self._arduino_port_override:
+            # A configured bridge may be unplugged at startup. Retry it instead
+            # of replacing its unavailable readings with GPIO/simulation data.
+            self._arduino_active = True
+            self._serial_thread = threading.Thread(
+                target=self._arduino_serial_loop,
+                name="arduino-serial-reader",
+                daemon=True,
+            )
+            self._serial_thread.start()
             return
         self._init_raspberry_pi_hardware()
 
@@ -264,6 +285,7 @@ class HardwareManager:
             try:
                 conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
                 self._serial_conn = conn
+                self._arduino_active = True
                 self._serial_thread = threading.Thread(
                     target=self._arduino_serial_loop,
                     name="arduino-serial-reader",
@@ -286,6 +308,25 @@ class HardwareManager:
             )
         return False
 
+    def _apply_arduino_access(self, payload: dict[str, Any]) -> bool:
+        """Apply an RFID event or already-verified telemetry access state."""
+        auth = str(payload.get("auth", "")).strip().upper()
+        if auth not in {"LOCKED", "UNLOCKED", "INTRUDER_ALERT"}:
+            return False
+        uid = str(payload.get("rfid_uid", payload.get("rfid", "NONE"))).strip().upper()
+        with self._lock:
+            locked = auth != "UNLOCKED"
+            changed = self._devices["door_lock"] != locked
+            self._devices["door_lock"] = locked
+            if uid and uid != "NONE":
+                if uid != self._last_rfid_uid or changed or "rfid_uid" in payload:
+                    log = logger.warning if auth == "INTRUDER_ALERT" or payload.get("access") == "DENIED" else logger.info
+                    log("Arduino RFID scan UID=%s auth=%s", uid, auth)
+                self._last_rfid_uid = uid
+            if changed:
+                logger.info("Arduino door lock state: %s", auth)
+        return True
+
     def _process_arduino_line(self, raw_line: str) -> bool:
         """Parse, verify checksum, and apply one JSON line from Arduino Mega."""
         line = raw_line.strip()
@@ -300,12 +341,24 @@ class HardwareManager:
         if not isinstance(payload, dict):
             return False
 
+        # RFID events are separate from checksummed sensor telemetry.
+        # A partial/corrupt telemetry packet must never bypass verification.
+        if (
+            isinstance(payload.get("rfid_uid"), str)
+            and payload["rfid_uid"].strip()
+            and not any(key in payload for key in ("temp", "hum", "gas", "pir", "sig"))
+        ):
+            return self._apply_arduino_access(payload)
+
         try:
             temp_f = float(payload["temp"])
             hum_f = float(payload["hum"])
             gas_i = int(payload["gas"])
             pir_i = int(payload["pir"])
         except (KeyError, TypeError, ValueError):
+            return False
+
+        if not math.isfinite(temp_f) or not math.isfinite(hum_f) or pir_i not in (0, 1):
             return False
 
         if self._arduino_verify_sig:
@@ -324,9 +377,7 @@ class HardwareManager:
                 )
                 return False
 
-        auth_status = str(payload.get("auth", "")).strip().upper()
-        rfid_uid = str(payload.get("rfid", "NONE")).strip().upper()
-        door_open = bool(payload.get("door_open", False))
+        door_open = payload.get("door_open")
 
         with self._lock:
             self._cached_temp = round(
@@ -339,30 +390,65 @@ class HardwareManager:
                 max(0.0, gas_i * self._arduino_gas_scale + self._arduino_gas_offset), 1
             )
             self._arduino_motion = bool(pir_i)
-            self._arduino_door_open = door_open
+            self._arduino_door_open = bool(door_open)
 
-            if auth_status == "UNLOCKED":
-                self._devices["door_lock"] = False
-            elif auth_status in {"LOCKED", "INTRUDER_ALERT"}:
-                self._devices["door_lock"] = True
+            now = time.monotonic()
+            self._last_telemetry_at = now
+            if pir_i:
+                self._pending_pir_motion_at = now
+            physical = {"motion_detected": bool(pir_i)}
+            if gas_i >= 0:
+                physical["gas_level"] = self._cached_gas
+            if isinstance(door_open, bool):
+                physical["door_open"] = door_open
+            for name, value in physical.items():
+                self._real_values[name] = value
+                self._real_read_at[name] = now
+            # Legacy firmware sends fallback climate numbers as ordinary data.
+            # Require validity and sample age so repeats cannot revive old samples.
+            climate_age_ms = payload.get("climate_age_ms")
+            if isinstance(climate_age_ms, (int, float)) and not isinstance(climate_age_ms, bool) and 0 <= climate_age_ms < 5000:
+                for name, flag, value, valid in (
+                    ("temperature", "temp_valid", self._cached_temp, -20 <= temp_f <= 80),
+                    ("humidity", "hum_valid", self._cached_humidity, 0 <= hum_f <= 100),
+                ):
+                    if payload.get(flag) is True and valid:
+                        self._real_values[name] = value
+                        self._real_read_at[name] = now - climate_age_ms / 1000.0
 
-            if rfid_uid and rfid_uid != "NONE" and rfid_uid != self._last_rfid_uid:
-                self._last_rfid_uid = rfid_uid
-                if auth_status == "INTRUDER_ALERT":
-                    logger.warning("Arduino RFID intruder alert for UID=%s", rfid_uid)
-                else:
-                    logger.info("Arduino RFID scan UID=%s auth=%s", rfid_uid, auth_status)
+            self._apply_arduino_access(payload)
 
-            # Mirror local Arduino fail-safe ventilation if gas > 450
-            if gas_i > 450:
+            reported_timeout = payload.get("door_unlock_seconds")
+            if type(reported_timeout) is int and 1 <= reported_timeout <= 120:
+                self._door_timeout_applied = reported_timeout
+
+            # Logical light states stay ON during the shared LED's blink pauses.
+            for light in ("living_light", "hallway_light"):
+                if isinstance(payload.get(light), bool):
+                    self._devices[light] = payload[light]
+
+            # A ventilation reading must not overwrite the door's reported state.
+            if gas_i > 450 and self._arduino_relay_device not in {"door_lock", "living_light", "hallway_light"}:
                 self._devices[self._arduino_relay_device] = True
 
         return True
 
     def _arduino_serial_loop(self) -> None:
         """Continuously read JSON telemetry frames from Arduino Mega over USB Serial."""
-        while not self._stop_event.is_set() and self._serial_conn is not None:
+        while not self._stop_event.is_set():
             try:
+                if self._serial_conn is None:
+                    import serial
+
+                    for port in self._candidate_serial_ports():
+                        try:
+                            self._serial_conn = serial.Serial(port, baudrate=self._arduino_baud, timeout=1.0)
+                            break
+                        except Exception:
+                            continue
+                    if self._serial_conn is None:
+                        self._stop_event.wait(1.0)
+                        continue
                 raw = self._serial_conn.readline()
                 if not raw:
                     continue
@@ -374,7 +460,15 @@ class HardwareManager:
             except Exception as exc:
                 if not self._stop_event.is_set():
                     logger.debug("Arduino serial read error: %s", exc)
-                    self._stop_event.wait(0.2)
+                    conn = self._serial_conn
+                    self._serial_conn = None
+                    self._door_timeout_applied = None
+                    try:
+                        if conn is not None:
+                            conn.close()
+                    except Exception:
+                        pass
+                    self._stop_event.wait(1.0)
 
     def _send_arduino_command(self, cmd: str) -> None:
         """Write a newline-terminated command to Arduino Mega safely."""
@@ -539,6 +633,8 @@ class HardwareManager:
                         raw -= 65536
                     volts = (max(0, raw) / 32767.0) * 4.096
                 adc_ppm = self._gas_volts_to_ppm(volts)
+                self._real_values["gas_level"] = adc_ppm
+                self._real_read_at["gas_level"] = time.monotonic()
             except Exception as exc:
                 logger.debug("Gas I2C ADC read error: %s", exc)
 
@@ -671,7 +767,7 @@ class HardwareManager:
 
     def _read_pi_sensors(self) -> dict[str, float | bool]:
         """Read physical sensors (Arduino Serial bridge or direct RPi4 GPIO)."""
-        if self._serial_conn is not None:
+        if self._arduino_active:
             return {
                 "temperature": self._cached_temp,
                 "humidity": self._cached_humidity,
@@ -700,6 +796,9 @@ class HardwareManager:
                         self._cached_humidity = round(
                             max(20.0, min(90.0, h_f + self._humidity_offset)), 1
                         )
+                        for name, value in (("temperature", self._cached_temp), ("humidity", self._cached_humidity)):
+                            self._real_values[name] = value
+                            self._real_read_at[name] = now
             except RuntimeError:
                 pass  # Normal transient checksum miss on DHT11 sensors
             except Exception as exc:
@@ -727,6 +826,15 @@ class HardwareManager:
         # Normally-closed magnetic reed switch: pressed = closed, released = open
         door_open = not bool(self._door_device.is_pressed) if self._door_device else False
 
+        if self._pir_device is not None and (now - self._pir_init_time) >= self._pir_warmup_sec:
+            self._real_values["motion_detected"] = motion
+            self._real_read_at["motion_detected"] = now
+            if motion:
+                self._pending_pir_motion_at = now
+        if self._door_device is not None:
+            self._real_values["door_open"] = door_open
+            self._real_read_at["door_open"] = now
+
         return {
             "temperature": self._cached_temp,
             "humidity": self._cached_humidity,
@@ -751,6 +859,62 @@ class HardwareManager:
                 "door_open": self._sim_door_open,
             }
 
+    def get_real_sensor_state(self) -> tuple[dict[str, float | bool | None], dict[str, Any]]:
+        """Physical readings only; retain for 5s, report Arduino silence at 2s.
+
+        RFID events and invalid packets never refresh telemetry freshness.
+        Digital gas threshold inputs cannot supply a numeric gas measurement.
+        """
+        with self._lock:
+            self.read_sensors()
+            now = time.monotonic()
+            names = ("temperature", "humidity", "gas_level", "motion_detected", "door_open")
+            ages = {name: max(0.0, now - self._real_read_at[name]) if name in self._real_read_at else None for name in names}
+            values = {name: self._real_values.get(name) if ages[name] is not None and ages[name] < 5.0 else None for name in names}
+            age = max(0.0, now - self._last_telemetry_at) if self._last_telemetry_at is not None else None
+            source = "arduino" if self._arduino_active or self._arduino_port_override else ("gpio" if self._is_pi else "unavailable")
+            return values, {
+                "source": source,
+                "connected": source == "arduino" and age is not None and age < 2.0,
+                "telemetry_age_seconds": age,
+                "sensor_age_seconds": ages,
+            }
+
+    @property
+    def door_unlock_seconds_applied(self) -> int | None:
+        with self._lock:
+            return self._door_timeout_applied
+
+    def consume_pir_motion(self) -> bool:
+        """Consume a recent physical PIR event once, even if its level fell.
+
+        The reader may receive both HIGH and LOW before the 1 Hz rules loop.
+        UI snapshots still report the actual current level, not this event latch.
+        """
+        with self._lock:
+            detected_at = self._pending_pir_motion_at
+            self._pending_pir_motion_at = None
+            return detected_at is not None and time.monotonic() - detected_at < 2.0
+
+    def configure_door_timeout(self, seconds: int) -> None:
+        """Synchronize persisted timeout; retry until telemetry confirms it."""
+        if type(seconds) is not int or not 1 <= seconds <= 120:
+            raise ValueError("Door unlock timeout must be 1..120 seconds")
+        with self._lock:
+            if self._is_pi and not self._arduino_active:
+                self._rfid_auto_relock_sec = float(seconds)
+                self._door_timeout_applied = seconds
+                return
+            if self._serial_conn is None or self._door_timeout_applied == seconds:
+                return
+            now = time.monotonic()
+            if self._door_timeout_last_sent is not None:
+                last_value, last_at = self._door_timeout_last_sent
+                if last_value == seconds and now - last_at < 2.0:
+                    return
+            self._send_arduino_command(f"DOOR_TIMEOUT={seconds}")
+            self._door_timeout_last_sent = (seconds, now)
+
     def get_devices(self) -> dict[str, bool]:
         """Return a copy of all logical actuator states."""
         with self._lock:
@@ -766,10 +930,14 @@ class HardwareManager:
             self._devices[device_id] = target_state
 
             if self._is_pi and self._serial_conn is not None:
-                if device_id == self._arduino_relay_device:
-                    self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
-                elif device_id == "door_lock":
+                if device_id == "door_lock":
                     self._send_arduino_command("LOCK" if target_state else "UNLOCK")
+                elif device_id == "living_light":
+                    self._send_arduino_command("LIVING_LIGHT_ON" if target_state else "LIVING_LIGHT_OFF")
+                elif device_id == "hallway_light":
+                    self._send_arduino_command("HALLWAY_LIGHT_ON" if target_state else "HALLWAY_LIGHT_OFF")
+                elif device_id == self._arduino_relay_device:
+                    self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
             elif self._is_pi and device_id in self._gpio_relays:
                 relay = self._gpio_relays[device_id]
                 if self._relay_coil_state(device_id, target_state):
