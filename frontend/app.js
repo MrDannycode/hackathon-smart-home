@@ -8,6 +8,28 @@ const DISMISSED_TASKS_STORAGE_KEY = "smarthome_dismissed_tasks_v2";
 const CLOCK_STORAGE_KEY = "smarthome_clock_v2";
 const VENT_THRESHOLDS_STORAGE_KEY = "smarthome_vent_thresholds_v2";
 const DELETED_SNAPSHOTS_STORAGE_KEY = "smarthome_deleted_snapshots_v2";
+const THEME_STORAGE_KEY = "smarthome_theme_v1";
+const MONITOR_VIEW_STORAGE_KEY = "smarthome_monitor_view_v1";
+
+// Palete "Room Blend": valorile reale sunt variabile CSS în styles.css (html[data-theme]).
+// swatch = [fundal, culoare principală, culoare secundară] doar pentru previzualizarea din meniu.
+const THEMES = [
+  { id: "luminos", label: "Luminos", hint: "Alb curat + albastru prietenos", swatch: ["#ffffff", "#2b6fdc", "#ff8a4c"] },
+  { id: "midnight", label: "Midnight", hint: "Întunecat, modern", swatch: ["#0a111f", "#5aa9ff", "#ffb454"] },
+  { id: "sand", label: "Warm Sand", hint: "Bej cald, ca în dormitor", swatch: ["#f6eddf", "#a8601f", "#8fae7e"] },
+  { id: "sage", label: "Sage Calm", hint: "Verde-mentă liniștitor", swatch: ["#e9f4ee", "#26805f", "#8fb8e8"] },
+  { id: "contrast", label: "High Contrast", hint: "Contrast maxim, text mare", swatch: ["#000000", "#ffe100", "#00e5ff"] },
+];
+const THEME_IDS = THEMES.map((t) => t.id);
+
+function formatDuration(totalSeconds) {
+  const sec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (sec < 60) return `${sec} s`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return `${h} h ${String(min % 60).padStart(2, "0")} min`;
+}
 
 const DEFAULT_SCHEDULE = [
   {
@@ -48,7 +70,7 @@ function toMinutes(hhmm) {
 
 function smartHomeApp() {
   return {
-    // Active tab: "dashboard" | "program" | "camera" | "casa"
+    // Active tab: "dashboard" | "program" | "camera" | "casa" | "security"
     activeTab: "dashboard",
     sleepMode: false,
     sleepEnteredAt: 0,
@@ -101,6 +123,25 @@ function smartHomeApp() {
     mode: "home",
     alarmActive: false,
     sosActive: false,
+    sosBusy: false,
+    sosConfirmed: false, // true doar dacă serverul a confirmat POST /api/sos
+
+    // Temă (Room Blend) & afișare monitorizare
+    theme: "luminos",
+    themes: THEMES,
+    themeMenuOpen: false,
+    monitorView: "senior", // "senior" = Cameră Senior | "hall" = Hol
+
+    // Monitorizare persoană (activitate / inactivitate / cădere)
+    cameraMeta: null, // metadate anonime din backend, dacă există: person_detected, motion_level, inactivity_seconds, fall_alert
+    cameraMetaAt: 0,
+    lastMotionAt: Date.now(),
+    inactivityWarnSec: 900,
+    inactivityDemoStart: 0,
+    inactivityDemoUntil: 0,
+    fallSimUntil: 0,
+    demoActionBusy: false,
+    demoNote: "",
     hardwareMode: "simulation",
     cameraBackend: "synthetic",
     sensorConnection: { source: "unavailable", telemetry_age_seconds: null, sensor_age_seconds: {} },
@@ -212,6 +253,7 @@ function smartHomeApp() {
 
     async init() {
       this.customClockDay = this.realWeekdayIdx();
+      this.initTheme();
       this.loadLocalStorageState();
       this.selectedWeekday = this.effectiveWeekdayIdx;
       this.updateClock();
@@ -387,6 +429,156 @@ function smartHomeApp() {
           JSON.stringify(this.deletedSnapshots.slice(-200))
         );
       } catch (_) {}
+    },
+
+    // --- Teme (Room Blend) ---
+    initTheme() {
+      let saved = null;
+      try {
+        saved = localStorage.getItem(THEME_STORAGE_KEY);
+      } catch (_) {}
+      const current = document.documentElement.getAttribute("data-theme");
+      this.theme = THEME_IDS.includes(saved) ? saved : THEME_IDS.includes(current) ? current : "luminos";
+      this.applyTheme(this.theme);
+
+      try {
+        const v = localStorage.getItem(MONITOR_VIEW_STORAGE_KEY);
+        if (v === "senior" || v === "hall") this.monitorView = v;
+      } catch (_) {}
+    },
+
+    applyTheme(id) {
+      document.documentElement.setAttribute("data-theme", id);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) {
+        const c = getComputedStyle(document.documentElement).getPropertyValue("--meta-theme").trim();
+        if (c) meta.setAttribute("content", c);
+      }
+    },
+
+    setTheme(id) {
+      if (!THEME_IDS.includes(id)) return;
+      this.theme = id;
+      this.applyTheme(id);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, id);
+      } catch (_) {}
+      this.themeMenuOpen = false;
+      const t = THEMES.find((x) => x.id === id);
+      this.showToast(`Temă: ${t ? t.label : id}`);
+    },
+
+    setMonitorView(view) {
+      this.monitorView = view === "hall" ? "hall" : "senior";
+      try {
+        localStorage.setItem(MONITOR_VIEW_STORAGE_KEY, this.monitorView);
+      } catch (_) {}
+    },
+
+    // --- Monitorizare persoană: Activ / Inactivitate / Detecție cădere ---
+    get modeLabel() {
+      const labels = { home: "Acasă", away: "Plecat", night: "Noapte" };
+      const hw = this.hardwareMode === "raspberry_pi" ? "RPi" : "Simulare";
+      return `${labels[this.mode] || this.mode} • ${hw}`;
+    },
+
+    get lightsGlow() {
+      return Boolean(this.devices.living_light || this.devices.hallway_light);
+    },
+
+    get inactivityLimitSec() {
+      return this.demoMode ? 20 : this.inactivityWarnSec;
+    },
+
+    get inactivitySeconds() {
+      const now = this.nowMs;
+      if (this.inactivityDemoUntil > now) {
+        return this.inactivityLimitSec + 5 + Math.floor((now - this.inactivityDemoStart) / 1000);
+      }
+      const meta = this.cameraMeta;
+      if (meta && Number.isFinite(Number(meta.inactivity_seconds))) {
+        return Number(meta.inactivity_seconds) + Math.max(0, (now - this.cameraMetaAt) / 1000);
+      }
+      return Math.max(0, (now - this.lastMotionAt) / 1000);
+    },
+
+    get fallDetected() {
+      if (this.nowMs < this.fallSimUntil) return true;
+      if (this.cameraMeta && this.cameraMeta.fall_alert === true) return true;
+      const cutoff = this.nowMs - 10 * 60 * 1000;
+      return this.backendEvents.some(
+        (e) =>
+          !e.acknowledged &&
+          String(e.event_type || "").toLowerCase().includes("fall") &&
+          new Date(e.timestamp || 0).getTime() >= cutoff
+      );
+    },
+
+    get hasActivityData() {
+      return Boolean(this.cameraMeta) || this.inactivityDemoUntil > this.nowMs || !this.arduinoDisconnected;
+    },
+
+    get personState() {
+      if (this.fallDetected) return "fall";
+      if (!this.hasActivityData) return "unknown";
+      if (this.inactivitySeconds >= this.inactivityLimitSec) return "inactive";
+      return "active";
+    },
+
+    get personStateLabel() {
+      return { fall: "Detecție cădere", inactive: "Inactivitate", active: "Activ", unknown: "Fără date" }[this.personState];
+    },
+
+    get personStateDetail() {
+      const sim = this.nowMs < this.fallSimUntil ? " (simulare)" : "";
+      switch (this.personState) {
+        case "fall":
+          return `Verifică imediat persoana${sim}`;
+        case "inactive":
+          return `Fără mișcare de ${formatDuration(this.inactivitySeconds)}`;
+        case "active":
+          return this.inactivitySeconds < 5
+            ? "Mișcare chiar acum"
+            : `Ultima mișcare: acum ${formatDuration(this.inactivitySeconds)}`;
+        default:
+          return "Se așteaptă datele senzorilor";
+      }
+    },
+
+    get motionLevelPct() {
+      if (this.personState === "fall") return 100;
+      const meta = this.cameraMeta;
+      if (meta && Number.isFinite(Number(meta.motion_level))) {
+        const v = Number(meta.motion_level);
+        return Math.max(0, Math.min(100, Math.round(v <= 1 ? v * 100 : v)));
+      }
+      const limit = Math.max(1, this.inactivityLimitSec);
+      return Math.max(4, Math.min(100, Math.round(100 - (this.inactivitySeconds / limit) * 100)));
+    },
+
+    get monitorFooter() {
+      if (this.monitorView === "hall") {
+        const door = this.sensorValue("door_open");
+        return door == null ? "Ușă: --" : door ? "Ușă deschisă" : "Ușă închisă";
+      }
+      return this.sensorValue("motion_detected") ? "PIR: mișcare" : "PIR: liniște";
+    },
+
+    get safetyLevel() {
+      if (this.criticalBannerActive) return "alert";
+      if (this.warningBannerActive) return "warning";
+      return "ok";
+    },
+
+    get safetyHeadline() {
+      if (this.safetyLevel === "alert") return "ALERTĂ";
+      if (this.safetyLevel === "warning") return "Atenție";
+      return "Totul este în siguranță";
+    },
+
+    get safetySubline() {
+      if (this.safetyLevel !== "ok") return this.bannerMessage;
+      return "Nicio alertă. Casa și persoana sunt monitorizate.";
     },
 
     // --- Clock Helpers ---
@@ -828,6 +1020,7 @@ function smartHomeApp() {
     get criticalBannerActive() {
       return (
         this.sosActive ||
+        this.fallDetected ||
         this.isGasCritical ||
         this.rfidState === "unauthorized" ||
         this.alarmActive ||
@@ -837,7 +1030,13 @@ function smartHomeApp() {
 
     get warningBannerActive() {
       if (this.criticalBannerActive) return false;
-      return this.isAirQualityWarning || this.isTempHigh || this.isTempCold || this.isHumidityAlert;
+      return (
+        this.personState === "inactive" ||
+        this.isAirQualityWarning ||
+        this.isTempHigh ||
+        this.isTempCold ||
+        this.isHumidityAlert
+      );
     },
 
     get bannerActive() {
@@ -846,7 +1045,10 @@ function smartHomeApp() {
 
     get bannerMessage() {
       if (this.sosActive) {
-        return "SOS URGENȚĂ FAMILIE — Intervenție imediată solicitată!";
+        return "SOS URGENȚĂ FAMILIE — Intervenție imediatată solicitată!";
+      }
+      if (this.fallDetected) {
+        return "POSIBILĂ CĂDERE DETECTATĂ — Verifică imediat persoana!";
       }
       if (this.isGasCritical) {
         return `ALARMĂ CRITICĂ GAZ (${Math.round(this.sensors.gas_level)} ppm > ${this.gasAutoStartThreshold} ppm) — Ventilator Bucătărie PORNIT!`;
@@ -859,6 +1061,9 @@ function smartHomeApp() {
       }
       if (this.alarmActive) {
         return this.latestEvent ? this.latestEvent.message : "ALARMĂ SECURITATE ACTIVĂ";
+      }
+      if (this.personState === "inactive") {
+        return `Fără mișcare de ${formatDuration(this.inactivitySeconds)} — verifică dacă persoana este bine.`;
       }
       if (this.isAirQualityWarning) {
         return `CALITATE AER SCĂZUTĂ (${Math.round(this.sensors.gas_level)} ppm > ${Math.round(this.airQualityThreshold)} ppm)`;
@@ -1143,7 +1348,17 @@ function smartHomeApp() {
       this.alarmActive = Boolean(snap.alarm_active);
       this.hardwareMode = snap.hardware_mode || "simulation";
       this.cameraBackend = snap.camera_backend || "synthetic";
-      if (snap.sensors) this.sensors = { ...this.sensors, ...snap.sensors };
+      if (snap.sensors) {
+        this.sensors = { ...this.sensors, ...snap.sensors };
+        if (snap.sensors.motion_detected) this.markMotion();
+      }
+      const meta = snap.camera_meta || snap.camera_metadata || snap.person_monitoring ||
+        (snap.camera && typeof snap.camera === "object" ? snap.camera : null);
+      if (meta && typeof meta === "object") {
+        this.cameraMeta = meta;
+        this.cameraMetaAt = Date.now();
+        if (meta.person_detected === true || Number(meta.motion_level) > 0.05) this.markMotion();
+      }
       if (snap.sensor_connection) {
         this.sensorConnection = snap.sensor_connection;
         this.sensorReceivedAt = performance.now();
@@ -1337,24 +1552,37 @@ function smartHomeApp() {
       }
     },
 
-    async triggerSOS() {
-      this.sosActive = true;
-      let snapFilename = null;
-      try {
-        const res = await this.apiFetch("/api/camera/snapshot", { method: "POST" });
-        if (res && res.snapshot) snapFilename = res.snapshot;
-        if (res && res.event && res.event.id !== undefined) {
-          this.suppressedBackendEventIds = [...this.suppressedBackendEventIds, res.event.id];
-        }
-      } catch (_) {}
+    markMotion() {
+      this.lastMotionAt = Date.now();
+      this.inactivityDemoUntil = 0;
+    },
 
-      this.pushLocalAlert({
-        event_type: "sos_emergency",
-        severity: "critical",
-        message: "SOS URGENȚĂ FAMILIE — Buton urgență apăsat!",
-        snapshot_filename: snapFilename,
-      });
-      this.showToast("SOS activat!");
+    async triggerSOS() {
+      if (this.sosBusy) return;
+      this.sosBusy = true;
+      this.sosActive = true;
+      try {
+        const res = await this.apiFetch("/api/sos", { method: "POST" });
+        if (res && res.event && res.event.id !== undefined) {
+          const exists = this.backendEvents.some((e) => e.id === res.event.id);
+          if (!exists) this.backendEvents = [res.event, ...this.backendEvents].slice(0, 50);
+        }
+        if (res && res.alarm_active === true) this.alarmActive = true;
+        this.sosConfirmed = true;
+        this.showToast("SOS trimis — familia a fost anunțată");
+      } catch (err) {
+        this.sosConfirmed = false;
+        // Endpoint indisponibil (încă neactivat) sau eroare de rețea: alarmă locală, fără a pierde apelul.
+        this.pushLocalAlert({
+          event_type: "sos_emergency",
+          severity: "critical",
+          message: "SOS URGENȚĂ FAMILIE — Buton urgență apăsat!",
+          snapshot_filename: null,
+        });
+        this.showToast("SOS activ pe ecran. Serverul nu a confirmat trimiterea.");
+      } finally {
+        this.sosBusy = false;
+      }
     },
 
     async resetAlarm() {
@@ -1365,6 +1593,10 @@ function smartHomeApp() {
       } finally {
         this.alarmActive = false;
         this.sosActive = false;
+        this.sosConfirmed = false;
+        this.fallSimUntil = 0;
+        this.inactivityDemoUntil = 0;
+        this.lastMotionAt = Date.now();
         this.sleepAutoWakeReason = "";
         if (this.rfidState === "unauthorized") {
           this.rfidState = "waiting";
@@ -1391,6 +1623,95 @@ function smartHomeApp() {
       } finally {
         this.snapBusy = false;
       }
+    },
+
+    // --- RFID: starea cititorului reiese din evenimentele backend ---
+    detectRfidFromBackendEvents(evList) {
+      if (!Array.isArray(evList) || evList.length === 0) return;
+      const latestRfid = evList.find(
+        (e) =>
+          String(e.event_type || "").toLowerCase().includes("rfid") ||
+          String(e.message || "").toLowerCase().includes("rfid")
+      );
+      if (!latestRfid || latestRfid.acknowledged) return;
+      if (latestRfid.id !== undefined && latestRfid.id === this.lastProcessedRfidEventId) return;
+      this.lastProcessedRfidEventId = latestRfid.id ?? null;
+      const msg = String(latestRfid.message || "").toLowerCase();
+      if (msg.includes("unauthor") || msg.includes("neautoriz") || msg.includes("necunoscut") || msg.includes("intruder")) {
+        this.rfidState = "unauthorized";
+        this.rfidStatusText = "Card Necunoscut";
+      } else if (msg.includes("author") || msg.includes("autoriz") || msg.includes("cheie")) {
+        this.rfidState = "authorized";
+        this.rfidStatusText = "Cheie / Card Autorizat";
+        this.adminUnlocked = true;
+      }
+    },
+
+    // --- Reguli (doar Admin RFID) ---
+    async toggleRule(rule) {
+      if (!rule) return;
+      await this.toggleAdminRule(rule.id);
+    },
+
+    async updateRuleThreshold(rule, delta) {
+      if (!rule) return;
+      const [min, max] = rule.unit === "ppm" ? [100, 1200] : [10, 45];
+      await this.adjustAdminRuleThreshold(rule.id, delta, min, max);
+    },
+
+    // --- Demo: simulări pentru prezentare ---
+    async runDemo(name) {
+      if (this.demoActionBusy) return;
+      this.demoActionBusy = true;
+      const now = Date.now();
+      const labels = {
+        fall: "Simulare: cădere detectată",
+        inactivity: "Simulare: inactivitate prelungită",
+        temp_spike: "Simulare: temperatură ridicată",
+        gas_spike: "Simulare: scurgere de gaz",
+        motion: "Simulare: mișcare detectată",
+        door: "Simulare: ușă deschisă",
+        reset: "Simulare resetată",
+      };
+      try {
+        if (name === "fall") {
+          this.fallSimUntil = now + 20000;
+          this.pushLocalAlert({ event_type: "fall_alert", severity: "critical", message: labels.fall, snapshot_filename: null });
+          try {
+            await this.postSimulation("fall");
+          } catch (_) {
+            /* serverul poate să nu cunoască încă evenimentul "fall": rămâne simularea locală */
+          }
+        } else if (name === "inactivity") {
+          this.inactivityDemoStart = now;
+          this.inactivityDemoUntil = now + 60000;
+          this.pushLocalAlert({ event_type: "inactivity_alert", severity: "warning", message: labels.inactivity, snapshot_filename: null });
+        } else {
+          if (name === "reset") {
+            this.fallSimUntil = 0;
+            this.inactivityDemoUntil = 0;
+            this.lastMotionAt = now;
+          }
+          if (name === "motion") this.markMotion();
+          await this.postSimulation(name);
+        }
+        this.demoNote = labels[name] || "";
+        this.showToast(labels[name] || "Simulare trimisă");
+      } catch (err) {
+        this.demoNote = "";
+        this.showToast(err.message);
+      } finally {
+        this.demoActionBusy = false;
+      }
+    },
+
+    async postSimulation(event) {
+      const res = await this.apiFetch("/api/simulate", {
+        method: "POST",
+        body: JSON.stringify({ event }),
+      });
+      if (res && res.sensors) this.sensors = { ...this.sensors, ...res.sensors };
+      return res;
     },
 
     async ackAllEvents() {
