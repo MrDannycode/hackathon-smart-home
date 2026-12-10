@@ -70,6 +70,9 @@ function toMinutes(hhmm) {
 
 function smartHomeApp() {
   return {
+    // Identitate: un singur loc de modificat pentru nume / slogan.
+    brand: { name: "Nido", tagline: "Acasă, în siguranță" },
+
     // Active tab: "dashboard" | "program" | "camera" | "casa" | "security"
     activeTab: "dashboard",
     sleepMode: false,
@@ -1655,7 +1658,7 @@ function smartHomeApp() {
 
     async updateRuleThreshold(rule, delta) {
       if (!rule) return;
-      const [min, max] = rule.unit === "ppm" ? [100, 1200] : [10, 45];
+      const [min, max] = rule.unit === "ppm" ? [100, 1200] : rule.unit === "min" ? [5, 180] : [10, 45];
       await this.adjustAdminRuleThreshold(rule.id, delta, min, max);
     },
 
@@ -1676,16 +1679,29 @@ function smartHomeApp() {
       try {
         if (name === "fall") {
           this.fallSimUntil = now + 20000;
-          this.pushLocalAlert({ event_type: "fall_alert", severity: "critical", message: labels.fall, snapshot_filename: null });
+          let serverKnows = false;
           try {
             await this.postSimulation("fall");
+            serverKnows = true;
           } catch (_) {
-            /* serverul poate să nu cunoască încă evenimentul "fall": rămâne simularea locală */
+            /* backend vechi sau nesimulat: rămâne simularea locală */
+          }
+          if (!serverKnows) {
+            this.pushLocalAlert({ event_type: "fall_alert", severity: "critical", message: labels.fall, snapshot_filename: null });
           }
         } else if (name === "inactivity") {
           this.inactivityDemoStart = now;
           this.inactivityDemoUntil = now + 60000;
-          this.pushLocalAlert({ event_type: "inactivity_alert", severity: "warning", message: labels.inactivity, snapshot_filename: null });
+          let serverKnows = false;
+          try {
+            await this.postSimulation("inactivity");
+            serverKnows = true;
+          } catch (_) {
+            /* rămâne simularea locală */
+          }
+          if (!serverKnows) {
+            this.pushLocalAlert({ event_type: "inactivity_alert", severity: "warning", message: labels.inactivity, snapshot_filename: null });
+          }
         } else {
           if (name === "reset") {
             this.fallSimUntil = 0;

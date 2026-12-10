@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 SystemMode = Literal["home", "away", "night"]
 DeviceId = Literal["living_light", "hallway_light", "fan_relay", "door_lock"]
 EventSeverity = Literal["info", "warning", "critical"]
-SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "reset"]
+SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "fall", "inactivity", "reset"]
 
 
 class SensorReadings(BaseModel):
@@ -77,6 +77,17 @@ class SecurityEvent(BaseModel):
     acknowledged: bool = False
 
 
+class CameraMeta(BaseModel):
+    """Anonymous activity metadata derived in RAM from the camera. No image data."""
+
+    person_detected: bool = False
+    motion_level: float = 0.0
+    inactivity_seconds: float = 0.0
+    posture: Literal["none", "upright", "bent", "lying"] = "none"
+    fall_alert: bool = False
+    simulated: bool = False
+
+
 class SystemSnapshot(BaseModel):
     timestamp: str
     mode: SystemMode
@@ -89,6 +100,7 @@ class SystemSnapshot(BaseModel):
     rules: list[AutomationRule]
     recent_events: list[SecurityEvent]
     automation_settings: AutomationSettings = Field(default_factory=AutomationSettings)
+    camera_meta: CameraMeta | None = None
     door_unlock_seconds_applied: int | None = None
     demo_mode: bool = False
     effective_automation_settings: AutomationSettings = Field(default_factory=AutomationSettings)

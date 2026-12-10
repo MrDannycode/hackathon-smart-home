@@ -100,8 +100,11 @@ class RulesEngine:
         self._gas_ventilation_active = False
         self._gas_below_since: float | None = None
         self._temperature_fan_requested = False
-        token = os.getenv("TELEGRAM_BOT_TOKEN", "9252283784:AAFrnzQyKX6AU2B55ETtLs_2STIpIh29_m4").strip()
-        chat_id = os.getenv("TELEGRAM_CHAT_ID", "3").strip()
+        self._last_activity_at = time.monotonic()
+        self._inactivity_sim_until = 0.0
+        # Credentials come from the environment only; never hardcode them.
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
         self._telegram = _TelegramNotifier(token, chat_id) if token and chat_id else None
 
     def manual_hallway_control(self, state: bool) -> None:
@@ -147,6 +150,61 @@ class RulesEngine:
         self._hallway_was_on = devices["hallway_light"]
         return event
 
+    def simulate_inactivity(self, duration_sec: float = 90.0) -> None:
+        """Demo: behave as if nobody moved for a long time."""
+        now = time.monotonic()
+        self._inactivity_sim_until = now + duration_sec
+        self._cooldowns.pop("inactivity_alert", None)
+        self._cooldowns.pop("inactivity_critical", None)
+
+    def reset_simulation(self) -> None:
+        self._inactivity_sim_until = 0.0
+        self._last_activity_at = time.monotonic()
+        self._cooldowns.pop("fall_alert", None)
+
+    def notify_event(self, event: SecurityEvent) -> None:
+        """Forward a critical event created outside evaluate() (e.g. SOS) to Telegram."""
+        if self._telegram is not None and event.severity == "critical":
+            self._telegram.enqueue(event)
+
+    def _evaluate_inactivity(
+        self, mode: SystemMode, any_motion: bool, motion_inputs_available: bool,
+        camera_meta: dict | None, rules: dict[str, AutomationRule],
+    ) -> SecurityEvent | None:
+        now = time.monotonic()
+        simulated = now < self._inactivity_sim_until
+        if any_motion and not simulated:
+            self._last_activity_at = now
+        rule = rules.get("inactivity_alert")
+        if not rule or not rule.enabled or mode == "away":
+            return None
+        if not simulated and not motion_inputs_available:
+            return None
+        idle = now - self._last_activity_at
+        if simulated:
+            idle = max(idle, 1e6)
+        demo = self._db.get_demo_mode()
+        minutes = rule.threshold if rule.threshold is not None else 30.0
+        limit = 20.0 if demo else max(60.0, minutes * 60.0)
+        if idle < limit:
+            return None
+        critical = idle >= 2 * limit
+        key = "inactivity_critical" if critical else "inactivity_alert"
+        if not self._ready(key, 60.0 if demo else 600.0):
+            return None
+        shown = int(idle // 60) if idle < 1e5 else int(limit // 60) or 1
+        if critical:
+            self._db.set_alarm_active(True)
+        return self._db.add_event(
+            event_type="inactivity_alert",
+            severity="critical" if critical else "warning",
+            message=(
+                f"Nicio mișcare observată de {shown} min"
+                if limit >= 60 else f"Nicio mișcare observată de {int(min(idle, limit))} s"
+            ),
+            mode_at_event=mode,
+        )
+
     def _ready(self, key: str, cooldown_sec: float, now_fn: Callable[[], float] = time.monotonic) -> bool:
         now = now_fn()
         last = self._cooldowns.get(key, -1e9)
@@ -162,6 +220,7 @@ class RulesEngine:
         devices: dict[str, bool],
         camera_motion: bool,
         motion_inputs_available: bool = True,
+        camera_meta: dict | None = None,
     ) -> list[SecurityEvent]:
         """Evaluate all enabled automation rules and return any newly created events."""
         rules_by_id = {r.id: r for r in self._db.list_rules()}
@@ -274,6 +333,28 @@ class RulesEngine:
                 )
 
         event = self._evaluate_hallway(mode, devices, any_motion, motion_inputs_available, rules_by_id, motion_source)
+        if event is not None:
+            created_events.append(event)
+
+        # 6. Fall detection (anonymous camera metadata, no snapshot on purpose)
+        fall_rule = rules_by_id.get("fall_alert")
+        if fall_rule and fall_rule.enabled and camera_meta and camera_meta.get("fall_alert"):
+            self._db.set_alarm_active(True)
+            if self._ready("fall_alert", 60.0):
+                created_events.append(
+                    self._db.add_event(
+                        event_type="fall_alert",
+                        severity="critical",
+                        message="Posibilă cădere detectată: persoana este întinsă și nu se mișcă",
+                        mode_at_event=mode,
+                    )
+                )
+
+        # 7. Prolonged inactivity at home
+        cam_activity = bool(camera_meta and camera_meta.get("motion_level", 0.0) > 0.02)
+        event = self._evaluate_inactivity(
+            mode, any_motion or cam_activity, motion_inputs_available, camera_meta, rules_by_id,
+        )
         if event is not None:
             created_events.append(event)
 

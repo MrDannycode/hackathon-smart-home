@@ -128,7 +128,7 @@ class CameraManager:
 | `POST /api/events/ack` | Yes | — | `{"acknowledged": int}` |
 | `POST /api/camera/snapshot` | Yes | — | `{"snapshot": "manual_....jpg", "event": SecurityEvent}` |
 | `GET /api/snapshots/{filename}` | Yes | — | `image/jpeg` binary |
-| `POST /api/simulate` | Yes | `{"event": "motion" \| "door" \| "temp_spike" \| "gas_spike" \| "reset", "value"?: float}` | `{"ok": true, "sensors": SensorReadings}` |
+| `POST /api/simulate` | Yes | `{"event": "motion" \| "door" \| "temp_spike" \| "gas_spike" \| "fall" \| "inactivity" \| "reset", "value"?: float}` | `{"ok": true, "sensors": SensorReadings}` |
 | `GET /video_feed` | Yes | — | `multipart/x-mixed-replace; boundary=frame` |
 
 ### `SystemSnapshot` Schema
@@ -198,3 +198,25 @@ class CameraManager:
    ```
 3. **Keepalive (`pong`)**:
    - Client may send `{"type": "ping"}`; server responds `{"type": "pong"}`.
+
+## 5. Fall / Inactivity Monitoring & SOS (added)
+
+**Privacy:** `hardware/vision.py` (`ActivityAnalyzer`) works on small grayscale frames in RAM only. No frame is stored or sent. It exposes metadata only. It is an indicator for demos and care support, **not a medical device**; thresholds need calibration on the real camera.
+
+`SystemSnapshot.camera_meta` (also in `/api/status` and WS `state_update`):
+
+```json
+{"person_detected": true, "motion_level": 0.0, "inactivity_seconds": 7.5,
+ "posture": "none | upright | bent | lying", "fall_alert": false, "simulated": false}
+```
+
+| Item | Details |
+|---|---|
+| Rule `fall_alert` | Critical `fall_alert` event + alarm when `camera_meta.fall_alert` is true. 60 s cooldown. No snapshot is attached, on purpose. |
+| Rule `inactivity_alert` | Threshold in minutes (default 30; 20 s in demo mode). `warning` at the limit, `critical` + alarm at 2x. Only at home/night. |
+| `POST /api/sos` (auth) | Sets the alarm, creates a critical `sos_emergency` event, notifies Telegram, broadcasts. Returns `{"ok": true, "alarm_active": true, "event": SecurityEvent}`. |
+| `POST /api/simulate` | `fall` runs a simulated person (stands, then lies down) through the real pipeline; `inactivity` forces idle time for ~90 s; `reset` clears both. |
+| Telegram | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` come **only** from the environment. Never hardcode them. |
+
+Frontend: the app name and tagline live in `brand` (`frontend/app.js`). The logo is the `#logo-nido` symbol in `index.html`; per-theme colors are `--logo-*` tokens and the background waves are `--wave-1/2` in `styles.css`.
+

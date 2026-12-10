@@ -31,6 +31,7 @@ from backend.config import Settings, get_settings
 from backend.database import Database, utc_now_iso
 from backend.models import (
     AutomationSettings,
+    CameraMeta,
     DemoModeRequest,
     AutomationRule,
     DeviceId,
@@ -72,6 +73,7 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
         camera_backend=camera.backend_name,
         sensors=SensorReadings(**sensors_raw),
         sensor_connection=sensor_connection,
+        camera_meta=CameraMeta(**camera.get_activity()),
         devices=DeviceStates(**devices_raw),
         rules=db.list_rules(),
         recent_events=db.list_events(limit=25),
@@ -139,6 +141,7 @@ async def sensor_automation_loop(app: FastAPI) -> None:
                 devices=devices,
                 camera_motion=cam_motion,
                 motion_inputs_available=motion_inputs_available,
+                camera_meta=camera.get_activity(),
             )
 
             alarm_active = db.get_alarm_active()
@@ -348,6 +351,24 @@ def create_app(
         await broadcast_state(request.app)
         return {"alarm_active": False}
 
+    @app.post("/api/sos", dependencies=[Depends(require_auth)])
+    async def sos(request: Request) -> dict[str, object]:
+        """Manual emergency button: raises the alarm and notifies immediately."""
+        db: Database = request.app.state.db
+        db.set_alarm_active(True)
+        ev = db.add_event(
+            event_type="sos_emergency",
+            severity="critical",
+            message="SOS: persoana a cerut ajutor de pe ecran",
+            mode_at_event=db.get_mode(),
+        )
+        request.app.state.rules_engine.notify_event(ev)
+        await request.app.state.ws_manager.broadcast(
+            {"type": "security_event", "data": ev.model_dump(), "alarm_active": True}
+        )
+        await broadcast_state(request.app)
+        return {"ok": True, "alarm_active": True, "event": ev.model_dump()}
+
     @app.get("/api/rules", dependencies=[Depends(require_auth)])
     async def list_rules(request: Request) -> dict[str, list[AutomationRule]]:
         db: Database = request.app.state.db
@@ -417,11 +438,20 @@ def create_app(
                 status_code=400,
                 detail="Simulation triggers are only available in simulation mode",
             )
-        sensors = hw.trigger_simulation(payload.event, payload.value)
-        if payload.event == "motion":
-            camera.set_simulated_motion(6.0)
-        elif payload.event == "reset":
-            camera.set_simulated_motion(0.0)
+        rules_engine: RulesEngine = request.app.state.rules_engine
+        if payload.event == "fall":
+            camera.simulate_fall()
+            sensors = hw.read_sensors()
+        elif payload.event == "inactivity":
+            rules_engine.simulate_inactivity()
+            sensors = hw.read_sensors()
+        else:
+            sensors = hw.trigger_simulation(payload.event, payload.value)
+            if payload.event == "motion":
+                camera.set_simulated_motion(6.0)
+            elif payload.event == "reset":
+                camera.reset_simulation()
+                rules_engine.reset_simulation()
         await broadcast_state(request.app)
         return {"ok": True, "sensors": sensors}
 
