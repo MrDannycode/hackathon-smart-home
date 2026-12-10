@@ -87,3 +87,25 @@ reală. Sketch-ul presupune contact între acea intrare și GND când ușa este
 Nu este necesară o bibliotecă ArduinoJson. Formatul existent și checksum-ul
 pentru `temp`, `hum`, `gas`, `pir` sunt păstrate, cu câmpurile suplimentare
 `temp_valid`, `hum_valid`, `climate_age_ms` și, opțional, `door_open`.
+
+## LED-uri separate pentru celelalte patru lumini
+
+| Lumina | Pin digital Mega | Comenzi seriale |
+| --- | --- | --- |
+| Bucatarie | D8 | `KITCHEN_LIGHT_ON` / `KITCHEN_LIGHT_OFF` |
+| Dormitor | D9 | `BEDROOM_LIGHT_ON` / `BEDROOM_LIGHT_OFF` |
+| Fata casei | D10 | `FRONT_LIGHT_ON` / `FRONT_LIGHT_OFF` |
+| Gradina | D11 | `GARDEN_LIGHT_ON` / `GARDEN_LIGHT_OFF` |
+
+Fiecare iesire este independenta: HIGH aprinde LED-ul, LOW il stinge.
+Pentru LED-uri simple foloseste cate o rezistenta serie potrivita si GND comun;
+pentru module LED foloseste conectorul de semnal, alimentare si GND al modulului.
+La pornirea sau resetarea placii, cele patru LED-uri sunt stinse.
+Holul si livingul pastreaza indicatorul D13 si comenzile existente.
+Nu se adauga `delay()` sau temporizari blocante.
+
+Toate cele sase butoane de lumini trimit acum comenzi backendului. Starea celor
+patru iesiri noi este raportata in fiecare mesaj complet prin `kitchen_light`,
+`bedroom_light`, `front_light`, `garden_light` (booleeni). Telemetria placii
+corecteaza starea din aplicatie, inclusiv dupa reset. Incarca acest sketch pe
+Mega, reporneste backendul si reincarca pagina cu Ctrl+F5 pentru testul fizic.

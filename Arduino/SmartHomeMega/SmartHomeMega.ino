@@ -43,6 +43,23 @@ bool livingLightOn = false;
 bool hallwayLightOn = false;
 unsigned long lightPatternStarted = 0;
 
+// Dedicated active-HIGH LED outputs; separate from the door relay and D13.
+struct RoomLight {
+  const char* deviceId;
+  const char* commandOn;
+  const char* commandOff;
+  byte pin;
+  bool enabled;
+};
+
+RoomLight roomLights[] = {
+  {"kitchen_light", "KITCHEN_LIGHT_ON", "KITCHEN_LIGHT_OFF", 8, false},
+  {"bedroom_light", "BEDROOM_LIGHT_ON", "BEDROOM_LIGHT_OFF", 9, false},
+  {"front_light", "FRONT_LIGHT_ON", "FRONT_LIGHT_OFF", 10, false},
+  {"garden_light", "GARDEN_LIGHT_ON", "GARDEN_LIGHT_OFF", 11, false},
+};
+const byte ROOM_LIGHT_COUNT = sizeof(roomLights) / sizeof(roomLights[0]);
+
 unsigned long lastRfidPoll = 0;
 unsigned long lastCardSeen = 0;
 unsigned long relockStarted = 0;
@@ -202,7 +219,24 @@ void setLightState(bool& light, bool enabled) {
   updateLightIndicator();
 }
 
+bool handleRoomLightCommand(const char* command) {
+  for (byte i = 0; i < ROOM_LIGHT_COUNT; i++) {
+    RoomLight& light = roomLights[i];
+    if (strcmp(command, light.commandOn) == 0) {
+      light.enabled = true;
+    } else if (strcmp(command, light.commandOff) == 0) {
+      light.enabled = false;
+    } else {
+      continue;
+    }
+    digitalWrite(light.pin, light.enabled ? HIGH : LOW);
+    return true;
+  }
+  return false;
+}
+
 void processCommand(const char* command) {
+  if (handleRoomLightCommand(command)) return;
   if (strcmp(command, "LOCK") == 0) {
     setDoorUnlocked(false);
     relockPending = false;
@@ -336,6 +370,12 @@ void sendTelemetry() {
   Serial.print(livingLightOn ? F("true") : F("false"));
   Serial.print(F(",\"hallway_light\":"));
   Serial.print(hallwayLightOn ? F("true") : F("false"));
+  for (byte i = 0; i < ROOM_LIGHT_COUNT; i++) {
+    Serial.print(F(",\""));
+    Serial.print(roomLights[i].deviceId);
+    Serial.print(F("\":"));
+    Serial.print(roomLights[i].enabled ? F("true") : F("false"));
+  }
   Serial.print(F(",\"door_unlock_seconds\":"));
   Serial.print(relockIntervalMs / 1000UL);
 #if DOOR_CONTACT_PIN >= 0
@@ -353,6 +393,11 @@ void setup() {
   // The shared L/D13 indicator represents the two logical lights during tests.
   digitalWrite(LED_BUILTIN, LOW);
   pinMode(LED_BUILTIN, OUTPUT);
+
+  for (byte i = 0; i < ROOM_LIGHT_COUNT; i++) {
+    digitalWrite(roomLights[i].pin, LOW);
+    pinMode(roomLights[i].pin, OUTPUT);
+  }
 
   pinMode(PIR_PIN, INPUT);
 #if DOOR_CONTACT_PIN >= 0

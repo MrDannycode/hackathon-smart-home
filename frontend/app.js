@@ -116,6 +116,10 @@ function smartHomeApp() {
     devices: {
       living_light: false,
       hallway_light: false,
+      kitchen_light: false,
+      bedroom_light: false,
+      front_light: false,
+      garden_light: false,
       fan_relay: false,
       door_lock: true,
     },
@@ -138,23 +142,17 @@ function smartHomeApp() {
       { key: "door_unlock_seconds", label: "Timp de deblocare a încuietorii", max: 120 },
     ],
 
-    // UI-only room lights & bathroom fan
-    uiLights: {
-      kitchen_light: false,
-      bedroom_light: false,
-      front_light: false,
-      garden_light: false,
-    },
+    // The bathroom fan remains a local UI control.
     bathFanOn: false,
 
-    // House light definitions (Hol & Living room map to real backend relays)
+    // All six house lights use backend device commands and board telemetry
     houseLights: [
       { id: "hallway_light", label: "Hol", backend: true },
-      { id: "kitchen_light", label: "Bucătărie", backend: false },
-      { id: "bedroom_light", label: "Dormitor", backend: false },
+      { id: "kitchen_light", label: "Bucătărie", backend: true },
+      { id: "bedroom_light", label: "Dormitor", backend: true },
       { id: "living_light", label: "Living room", backend: true },
-      { id: "front_light", label: "Fața casei", backend: false },
-      { id: "garden_light", label: "Grădină", backend: false },
+      { id: "front_light", label: "Fața casei", backend: true },
+      { id: "garden_light", label: "Grădină", backend: true },
     ],
 
     // Secondary 2x3 camera tiles (5 offline room images + entrance preview)
@@ -379,9 +377,7 @@ function smartHomeApp() {
 
     // --- House Lights (6 rooms) & Ventilators (2 rooms) ---
     isLightOn(lightId) {
-      if (lightId === "hallway_light") return Boolean(this.devices.hallway_light);
-      if (lightId === "living_light") return Boolean(this.devices.living_light);
-      return Boolean(this.uiLights[lightId]);
+      return Boolean(this.devices[lightId]);
     },
 
     get activeLightsCount() {
@@ -389,14 +385,8 @@ function smartHomeApp() {
     },
 
     async setHouseLight(lightId, targetState) {
-      const state = Boolean(targetState);
-      if (lightId === "hallway_light" || lightId === "living_light") {
-        await this.setDeviceState(lightId, state);
-      } else {
-        this.uiLights = { ...this.uiLights, [lightId]: state };
-        const meta = this.houseLights.find((l) => l.id === lightId);
-        this.showToast(`${meta ? meta.label : lightId}: ${state ? "Pornită" : "Oprită"}`);
-      }
+      if (!this.houseLights.some((light) => light.id === lightId)) return;
+      await this.setDeviceState(lightId, Boolean(targetState));
     },
 
     async setKitchenFan(state) {

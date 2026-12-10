@@ -27,6 +27,10 @@ This document defines the architecture, module boundaries, security invariants, 
    - Only use logical device IDs validated by Pydantic:
      - `living_light`
      - `hallway_light`
+     - `kitchen_light`
+     - `bedroom_light`
+     - `front_light`
+     - `garden_light`
      - `fan_relay`
      - `door_lock`
    - Internal GPIO/I2C pin mappings stay strictly private inside `hardware/sensors.py`.
@@ -75,6 +79,10 @@ class HardwareManager:
         # {
         #   "living_light": bool,
         #   "hallway_light": bool,
+        #   "kitchen_light": bool,
+        #   "bedroom_light": bool,
+        #   "front_light": bool,
+        #   "garden_light": bool,
         #   "fan_relay": bool,
         #   "door_lock": bool,        # True = locked, False = unlocked
         # }
@@ -102,7 +110,7 @@ class CameraManager:
 
 ### Canonical Enums & IDs
 - **System Modes (`SystemMode`)**: `"home"` (Acasă), `"away"` (Plecat), `"night"` (Noapte)
-- **Logical Devices (`DeviceId`)**: `"living_light"`, `"hallway_light"`, `"fan_relay"`, `"door_lock"`
+- **Logical Devices (`DeviceId`)**: `"living_light"`, `"hallway_light"`, `"kitchen_light"`, `"bedroom_light"`, `"front_light"`, `"garden_light"`, `"fan_relay"`, `"door_lock"`
 - **Event Severities**: `"info"`, `"warning"`, `"critical"`
 - **Automation Rule IDs**:
   - `"auto_fan_high_temp"` (default enabled, threshold `28.0` °C)
@@ -149,6 +157,10 @@ class CameraManager:
   "devices": {
     "living_light": false,
     "hallway_light": false,
+    "kitchen_light": false,
+    "bedroom_light": false,
+    "front_light": false,
+    "garden_light": false,
     "fan_relay": false,
     "door_lock": true
   },

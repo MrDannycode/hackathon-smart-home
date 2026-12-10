@@ -25,12 +25,11 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-LOGICAL_DEVICE_IDS = (
-    "living_light",
-    "hallway_light",
-    "fan_relay",
-    "door_lock",
+LIGHT_DEVICE_IDS = (
+    "living_light", "hallway_light", "kitchen_light",
+    "bedroom_light", "front_light", "garden_light",
 )
+LOGICAL_DEVICE_IDS = (*LIGHT_DEVICE_IDS, "fan_relay", "door_lock")
 
 # Private GPIO/I2C/SPI mapping for Raspberry Pi 4 direct wiring (BCM numbering).
 # Note: When sensors/relay/RC522 are wired to the Arduino Mega USB bridge,
@@ -149,6 +148,10 @@ class HardwareManager:
         self._devices: dict[str, bool] = {
             "living_light": False,
             "hallway_light": False,
+            "kitchen_light": False,
+            "bedroom_light": False,
+            "front_light": False,
+            "garden_light": False,
             "fan_relay": False,
             "door_lock": True,
         }
@@ -430,12 +433,12 @@ class HardwareManager:
                 self._door_timeout_applied = reported_timeout
 
             # Logical light states stay ON during the shared LED's blink pauses.
-            for light in ("living_light", "hallway_light"):
+            for light in LIGHT_DEVICE_IDS:
                 if isinstance(payload.get(light), bool):
                     self._devices[light] = payload[light]
 
             # A ventilation reading must not overwrite the door's reported state.
-            if gas_i > 450 and self._arduino_relay_device not in {"door_lock", "living_light", "hallway_light"}:
+            if gas_i > 450 and self._arduino_relay_device not in (*LIGHT_DEVICE_IDS, "door_lock"):
                 self._devices[self._arduino_relay_device] = True
 
         return True
@@ -557,6 +560,9 @@ class HardwareManager:
 
         try:
             for dev_id in LOGICAL_DEVICE_IDS:
+                # The four extra lights are wired to Mega, not Raspberry GPIO.
+                if dev_id not in _GPIO_PIN_MAP:
+                    continue
                 pin = _GPIO_PIN_MAP[dev_id]
                 coil_initial = self._relay_coil_state(dev_id, self._devices[dev_id])
                 self._gpio_relays[dev_id] = OutputDevice(
@@ -976,10 +982,9 @@ class HardwareManager:
             if self._is_pi and self._serial_conn is not None:
                 if device_id == "door_lock":
                     self._send_arduino_command("LOCK" if target_state else "UNLOCK")
-                elif device_id == "living_light":
-                    self._send_arduino_command("LIVING_LIGHT_ON" if target_state else "LIVING_LIGHT_OFF")
-                elif device_id == "hallway_light":
-                    self._send_arduino_command("HALLWAY_LIGHT_ON" if target_state else "HALLWAY_LIGHT_OFF")
+                elif device_id in LIGHT_DEVICE_IDS:
+                    suffix = "ON" if target_state else "OFF"
+                    self._send_arduino_command(f"{device_id.upper()}_{suffix}")
                 elif device_id == self._arduino_relay_device:
                     self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
             elif self._is_pi and device_id in self._gpio_relays:

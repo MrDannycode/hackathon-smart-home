@@ -7,7 +7,10 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 SystemMode = Literal["home", "away", "night"]
-DeviceId = Literal["living_light", "hallway_light", "fan_relay", "door_lock"]
+DeviceId = Literal[
+    "living_light", "hallway_light", "kitchen_light", "bedroom_light",
+    "front_light", "garden_light", "fan_relay", "door_lock",
+]
 EventSeverity = Literal["info", "warning", "critical"]
 SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "reset"]
 
@@ -30,6 +33,10 @@ class SensorConnection(BaseModel):
 class DeviceStates(BaseModel):
     living_light: bool
     hallway_light: bool
+    kitchen_light: bool = False
+    bedroom_light: bool = False
+    front_light: bool = False
+    garden_light: bool = False
     fan_relay: bool
     door_lock: bool
 
