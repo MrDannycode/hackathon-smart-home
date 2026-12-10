@@ -23,7 +23,7 @@ const byte RELAY_LOCKED = LOW;
 
 const unsigned long RFID_INTERVAL_MS = 100;
 const unsigned long CARD_ABSENCE_MS = 500;
-const unsigned long RELOCK_INTERVAL_MS = 10000;
+unsigned long relockIntervalMs = 10000;
 const unsigned long TELEMETRY_INTERVAL_MS = 500;
 const unsigned long DHT_INTERVAL_MS = 2000;
 
@@ -39,6 +39,9 @@ String presentUid = "";
 bool doorUnlocked = false;
 bool authorizedCardPresent = false;
 bool relockPending = false;
+bool livingLightOn = false;
+bool hallwayLightOn = false;
+unsigned long lightPatternStarted = 0;
 
 unsigned long lastRfidPoll = 0;
 unsigned long lastCardSeen = 0;
@@ -172,10 +175,31 @@ void handleRfid() {
 void handleRelockTimer() {
   if (relockPending &&
       !authorizedCardPresent &&
-      millis() - relockStarted >= RELOCK_INTERVAL_MS) {
+      millis() - relockStarted >= relockIntervalMs) {
     setDoorUnlocked(false);
     relockPending = false;
   }
+}
+
+void updateLightIndicator() {
+  // Keep the logical light states separate from the instantaneous LED level.
+  // One 200 ms pulse = living; two pulses = hallway; both = steady light.
+  bool ledOn = false;
+  if (livingLightOn && hallwayLightOn) {
+    ledOn = true;
+  } else if (livingLightOn || hallwayLightOn) {
+    unsigned long phase = (millis() - lightPatternStarted) % 2000UL;
+    ledOn = phase < 200UL || (hallwayLightOn && phase >= 400UL && phase < 600UL);
+  }
+  digitalWrite(LED_BUILTIN, ledOn ? HIGH : LOW);
+}
+
+void setLightState(bool& light, bool enabled) {
+  if (light != enabled) {
+    light = enabled;
+    lightPatternStarted = millis();
+  }
+  updateLightIndicator();
 }
 
 void processCommand(const char* command) {
@@ -191,6 +215,26 @@ void processCommand(const char* command) {
 
     if (!authorizedCardPresent) {
       startRelockTimer(millis());
+    }
+  } else if (strcmp(command, "LIVING_LIGHT_ON") == 0) {
+    setLightState(livingLightOn, true);
+  } else if (strcmp(command, "LIVING_LIGHT_OFF") == 0) {
+    setLightState(livingLightOn, false);
+  } else if (strcmp(command, "HALLWAY_LIGHT_ON") == 0) {
+    setLightState(hallwayLightOn, true);
+  } else if (strcmp(command, "HALLWAY_LIGHT_OFF") == 0) {
+    setLightState(hallwayLightOn, false);
+  } else if (strncmp(command, "DOOR_TIMEOUT=", 13) == 0) {
+    // Validate the entire value; never interpret an invalid value as zero.
+    const char* value = command + 13;
+    unsigned int seconds = 0;
+    byte digits = 0;
+    while (*value) {
+      if (*value < '0' || *value > '9' || ++digits > 3) return;
+      seconds = seconds * 10 + (*value++ - '0');
+    }
+    if (digits > 0 && seconds >= 1 && seconds <= 120) {
+      relockIntervalMs = (unsigned long)seconds * 1000UL;
     }
   }
 
@@ -288,6 +332,12 @@ void sendTelemetry() {
   Serial.print(valid ? F("true") : F("false"));
   Serial.print(F(",\"climate_age_ms\":"));
   Serial.print(climateAge);
+  Serial.print(F(",\"living_light\":"));
+  Serial.print(livingLightOn ? F("true") : F("false"));
+  Serial.print(F(",\"hallway_light\":"));
+  Serial.print(hallwayLightOn ? F("true") : F("false"));
+  Serial.print(F(",\"door_unlock_seconds\":"));
+  Serial.print(relockIntervalMs / 1000UL);
 #if DOOR_CONTACT_PIN >= 0
   Serial.print(F(",\"door_open\":"));
   Serial.print(digitalRead(DOOR_CONTACT_PIN) == HIGH ? F("true") : F("false"));
@@ -299,6 +349,10 @@ void setup() {
   // Stabilim starea initiala inainte de activarea iesirii.
   digitalWrite(RELAY_PIN, RELAY_LOCKED);
   pinMode(RELAY_PIN, OUTPUT);
+
+  // The shared L/D13 indicator represents the two logical lights during tests.
+  digitalWrite(LED_BUILTIN, LOW);
+  pinMode(LED_BUILTIN, OUTPUT);
 
   pinMode(PIR_PIN, INPUT);
 #if DOOR_CONTACT_PIN >= 0
@@ -318,6 +372,7 @@ void setup() {
 
 void loop() {
   handleSerialCommands();
+  updateLightIndicator();
   handleRfid();
   handleRelockTimer();
   updateClimate();

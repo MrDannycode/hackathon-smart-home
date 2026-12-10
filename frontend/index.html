@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="/styles.css" />
   <script src="/vendor/tailwind.min.js"></script>
   <script defer src="/vendor/alpine.min.js"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261210-fan-delay"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 antialiased overflow-x-hidden">
   <div
@@ -38,6 +38,7 @@
             <span x-text="clockText"></span>
             <span>•</span>
             <span class="uppercase" x-text="hardwareMode === 'raspberry_pi' ? 'RPi GPIO' : 'Sim Mode'"></span>
+            <span x-show="demoMode" x-cloak class="text-amber-300 font-bold">MOD TEST</span>
           </div>
         </div>
       </div>
@@ -355,6 +356,39 @@
 
       <!-- TAB 3: AUTOMATION RULES & HACKATHON SIMULATOR -->
       <section x-show="activeTab === 'rules'" x-cloak class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+        <form @submit.prevent="saveSettings()" class="sm:col-span-12 bg-slate-900 border border-slate-800 rounded-xl p-3">
+          <h2 class="text-sm font-bold text-white">Temporizări: hol, încuietoare și ventilator</h2>
+          <button type="button" @click="toggleDemoMode()" :disabled="demoBusy || settingsBusy"
+            :aria-pressed="demoMode"
+            :class="demoMode ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 text-slate-100 border-slate-600'"
+            class="touch-target rounded-lg border px-4 py-2 mt-2 text-xs font-bold disabled:opacity-40"
+            x-text="demoMode ? 'TEST ACTIV — revino la normal' : 'Activează mod test'"></button>
+          <p x-show="demoMode" class="text-xs text-amber-200 mt-2">Test: hol 10 s Acasă, 5 s Noapte/Plecat; încuietoare 5 s. Fără pauză după stingerea manuală: mișcarea poate reaprinde holul la următoarea evaluare. Senzorii rămân reali.</p>
+          <p x-show="demoMode" class="text-xs text-slate-400 mt-1">Temporizările normale pentru hol și încuietoare sunt păstrate pentru dezactivarea testului. Timpul ventilatorului poate fi editat și în modul test.</p>
+          <p class="text-xs text-slate-400 mt-1">Mișcarea prelungește iluminatul. Cronometrul de inactivitate face pauză când lipsesc datele senzorilor.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+            <template x-for="field in settingFields" :key="field.key">
+              <label class="flex items-center justify-between gap-2 text-xs text-slate-300">
+                <span x-text="field.label"></span>
+                <span class="flex items-center gap-1 shrink-0">
+                  <input type="number" :min="field.min ?? 1" :max="field.max" step="1" required
+                    :aria-label="field.label" x-model.number="settingsForm[field.key]"
+                    @input="settingsDirty = true" :disabled="settingsBusy || (demoMode && !field.editableInDemo) || demoBusy"
+                    class="touch-target w-20 rounded-lg bg-slate-800 border border-slate-600 px-2 py-2 text-white" />
+                  <span>s</span>
+                </span>
+              </label>
+            </template>
+          </div>
+          <p class="text-xs text-slate-400 mt-3">Ventilator: timpul începe când gazul scade sub prag. O nouă depășire sau lipsa citirilor resetează numărătoarea. Temperatura ridicată poate menține ventilatorul pornit.</p>
+          <p class="text-xs text-slate-400 mt-3">RFID: reîncuierea începe după îndepărtarea cardului. Reglajul schimbă și durata cronometrului în curs; nu închide fizic ușa.</p>
+          <p class="text-xs mt-1" :class="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'text-emerald-300' : 'text-amber-300'"
+            x-text="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'Timp de deblocare confirmat: ' + doorTimeoutApplied + ' s' : 'Timp salvat; se așteaptă confirmarea încuietorii. Verifică legătura și versiunea programului Arduino.'"></p>
+          <div class="flex gap-2 mt-3">
+            <button type="submit" :disabled="settingsBusy || demoBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs font-bold bg-sky-600 text-white disabled:opacity-40">Salvează</button>
+            <button type="button" @click="settingsForm = { ...automationSettings }; settingsDirty = false" :disabled="settingsBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs bg-slate-800 text-slate-200 disabled:opacity-40">Renunță</button>
+          </div>
+        </form>
         <!-- Rules List -->
         <div class="sm:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col gap-2">
           <h2 class="text-sm font-bold text-white">Automation Rules Engine</h2>

@@ -1,0 +1,511 @@
+[
+  {
+    "added_include_path": "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino"
+  },
+  {
+    "added_include_path": "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega"
+  },
+  {
+    "compile": {
+      "source_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": "SPI.h"
+  },
+  {
+    "added_include_path": "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src"
+  },
+  {
+    "compile": {
+      "source_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": "MFRC522.h"
+  },
+  {
+    "added_include_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src"
+  },
+  {
+    "compile": {
+      "source_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": "DHT.h"
+  },
+  {
+    "added_include_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library"
+  },
+  {
+    "compile": {
+      "source_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\sketch\\SmartHomeMega.ino.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src\\SPI.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\SPI\\SPI.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\SPI\\SPI.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src\\SPI.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src\\MFRC522.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\MFRC522\\MFRC522.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\MFRC522\\MFRC522.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src\\MFRC522.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src\\MFRC522Extended.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\MFRC522\\MFRC522Extended.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\MFRC522\\MFRC522Extended.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src\\MFRC522Extended.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT_U.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT_U.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT_U.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT_U.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": "Adafruit_Sensor.h"
+  },
+  {
+    "added_include_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\Adafruit_Unified_Sensor"
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT_U.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT_U.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\DHT_sensor_library\\DHT_U.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\Adafruit_Unified_Sensor",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library\\DHT_U.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  },
+  {
+    "compile": {
+      "source_path": "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\Adafruit_Unified_Sensor\\Adafruit_Sensor.cpp",
+      "object_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\Adafruit_Unified_Sensor\\Adafruit_Sensor.cpp.o",
+      "depfile_path": "C:\\PROIECTE\\Hackatoane\\9decembrie\\.local\\arduino-build\\libraries\\Adafruit_Unified_Sensor\\Adafruit_Sensor.cpp.d"
+    },
+    "compile_task": {
+      "args": [
+        "C:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\tools\\avr-gcc\\7.3.0-atmel3.6.1-arduino7/bin/avr-g++",
+        "-c",
+        "-g",
+        "-Os",
+        "-w",
+        "-std=gnu++11",
+        "-fpermissive",
+        "-fno-exceptions",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-fno-threadsafe-statics",
+        "-Wno-error=narrowing",
+        "-flto",
+        "-w",
+        "-x",
+        "c++",
+        "-E",
+        "-CC",
+        "-mmcu=atmega2560",
+        "-DF_CPU=16000000L",
+        "-DARDUINO=10607",
+        "-DARDUINO_AVR_MEGA2560",
+        "-DARDUINO_ARCH_AVR",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\cores\\arduino",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\variants\\mega",
+        "-IC:\\Users\\Daniel\\AppData\\Local\\Arduino15\\packages\\arduino\\hardware\\avr\\1.8.7\\libraries\\SPI\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\MFRC522\\src",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\DHT_sensor_library",
+        "-IC:\\Users\\Daniel\\Documents\\Arduino\\libraries\\Adafruit_Unified_Sensor",
+        "C:\\Users\\Daniel\\Documents\\Arduino\\libraries\\Adafruit_Unified_Sensor\\Adafruit_Sensor.cpp",
+        "-o",
+        "nul"
+      ]
+    }
+  },
+  {
+    "missing_include_h": ""
+  }
+]

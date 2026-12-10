@@ -50,6 +50,22 @@ function smartHomeApp() {
     },
     rules: [],
     events: [],
+    automationSettings: {},
+    settingsForm: {},
+    settingsDirty: false,
+    settingsBusy: false,
+    demoMode: false,
+    demoBusy: false,
+    effectiveSettings: {},
+    doorTimeoutApplied: null,
+    settingFields: [
+      { key: "gas_fan_off_seconds", label: "Ventilator: oprire după scăderea gazului", max: 3600, editableInDemo: true },
+      { key: "hallway_home_seconds", label: "Hol: inactivitate Acasă", max: 3600 },
+      { key: "hallway_night_seconds", label: "Hol: inactivitate Noapte", max: 3600 },
+      { key: "hallway_away_seconds", label: "Hol: inactivitate Plecat", max: 3600 },
+      { key: "hallway_manual_off_seconds", label: "Pauză după stingere manuală", min: 0, max: 3600 },
+      { key: "door_unlock_seconds", label: "Timp de deblocare a încuietorii", max: 120 },
+    ],
 
     deviceMeta: [
       { id: "living_light", label: "Living Light", zone: "Main Room", icon: "bulb" },
@@ -205,6 +221,51 @@ function smartHomeApp() {
       if (snap.devices) this.devices = { ...this.devices, ...snap.devices };
       if (Array.isArray(snap.rules)) this.rules = snap.rules;
       if (Array.isArray(snap.recent_events)) this.events = snap.recent_events;
+      if (snap.automation_settings) {
+        this.automationSettings = snap.automation_settings;
+        if (!this.settingsDirty) this.settingsForm = { ...snap.automation_settings };
+      }
+      this.doorTimeoutApplied = snap.door_unlock_seconds_applied ?? null;
+      this.demoMode = Boolean(snap.demo_mode);
+      this.effectiveSettings = snap.effective_automation_settings || snap.automation_settings || {};
+    },
+
+    async toggleDemoMode() {
+      if (this.demoBusy || this.settingsBusy) return;
+      this.demoBusy = true;
+      try {
+        const result = await this.apiFetch("/api/demo", {
+          method: "PUT", body: JSON.stringify({ enabled: !this.demoMode }),
+        });
+        this.demoMode = result.enabled;
+        this.effectiveSettings = result.effective_automation_settings;
+        this.showToast(this.demoMode ? "Mod demonstrație activ" : "Mod normal activ");
+      } catch (err) {
+        this.showToast(err.message);
+      } finally {
+        this.demoBusy = false;
+      }
+    },
+
+    async saveSettings() {
+      if (this.settingsBusy) return;
+      this.settingsBusy = true;
+      try {
+        const saved = await this.apiFetch("/api/settings", {
+          method: "PUT",
+          body: JSON.stringify(this.settingsForm),
+        });
+        this.automationSettings = saved;
+        if (!this.demoMode) this.effectiveSettings = saved;
+        else this.effectiveSettings = { ...this.effectiveSettings, gas_fan_off_seconds: saved.gas_fan_off_seconds };
+        this.settingsForm = { ...saved };
+        this.settingsDirty = false;
+        this.showToast("Setările au fost salvate");
+      } catch (err) {
+        this.showToast(err.message);
+      } finally {
+        this.settingsBusy = false;
+      }
     },
 
     connectWebSocket() {

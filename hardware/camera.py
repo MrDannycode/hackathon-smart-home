@@ -57,6 +57,7 @@ class CameraManager:
 
         self._prev_gray: np.ndarray | None = None
         self._motion_detected = False
+        self._last_real_frame_at: float | None = None
         self._simulated_motion_until = 0.0
         self._last_frame_jpeg: bytes = b""
         self._running = False
@@ -66,6 +67,19 @@ class CameraManager:
     def backend_name(self) -> str:
         """Return active camera backend: 'picamera2', 'opencv', or 'synthetic'."""
         return self._backend_name
+
+    @property
+    def has_physical_camera(self) -> bool:
+        return self._backend_name != "synthetic" or self._last_real_frame_at is not None
+
+    def get_real_motion(self) -> tuple[bool, bool]:
+        """Return (available, detected), excluding synthetic and stale frames."""
+        with self._lock:
+            available = (
+                self._backend_name != "synthetic" and self._last_real_frame_at is not None
+                and time.monotonic() - self._last_real_frame_at < 2.0
+            )
+            return available, available and self._motion_detected
 
     def start(self) -> None:
         """Initialize the best available camera backend and start capture loop."""
@@ -176,6 +190,8 @@ class CameraManager:
             return self._render_synthetic_jpeg()
 
         self._evaluate_motion(frame_rgb)
+        with self._lock:
+            self._last_real_frame_at = time.monotonic()
         self._overlay_hud(frame_rgb)
         return self._encode_rgb_to_jpeg(frame_rgb)
 

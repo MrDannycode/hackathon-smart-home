@@ -25,7 +25,39 @@ funcționarea SPI în mod master.
 UID-urile autorizate rămân `D32CB70C` și `23FF7CFA`.
 Releul păstrează polaritatea din programul original: HIGH deblochează,
 LOW încuie. Cardul autorizat deblochează; după îndepărtarea lui, reîncuierea
-are loc după 10 secunde. Comenzile `LOCK` și `UNLOCK` sunt păstrate.
+are loc implicit după 10 secunde. Durata poate fi reglată din interfață, între
+1 și 120 de secunde. Comenzile `LOCK` și `UNLOCK` sunt păstrate.
+
+Backendul transmite `DOOR_TIMEOUT=<secunde>`, iar Arduino confirmă valoarea prin
+`door_unlock_seconds` în telemetrie. Durata se aplică și cronometrului în curs,
+măsurată de la începutul lui. Valoarea este păstrată în baza de date a serverului
+și retrimisă la reconectare; nu scriem repetat în EEPROM. În interfață, reglajul
+se află în pagina de reguli, în formularul „Temporizări: hol și încuietoare”.
+
+## LED integrat pentru testarea iluminatului
+
+Butoanele **Living Light / Lumina din living** ?i **Hallway Light / Lumina din hol**
+au st?ri independente, reprezentate de acela?i LED `LED_BUILTIN` (D13).
+Pe extensia OSOYOO MEGA-IoT, indicatorul D13 urmeaz? aceea?i ie?ire.
+
+| Living | Hol | Indicator D13 |
+| --- | --- | --- |
+| OFF | OFF | Stins |
+| ON | OFF | O clipire de 200 ms la fiecare 2 secunde |
+| OFF | ON | Dou? clipiri de 200 ms, separate de 200 ms, la fiecare 2 secunde |
+| ON | ON | Aprins continuu |
+
+Secven?a ?ncepe din nou c?nd se schimb? combina?ia. Implementarea folose?te
+`millis()`, f?r? `delay()`, astfel ?nc?t senzorii, RFID-ul ?i comunica?ia continu?.
+Backendul trimite `LIVING_LIGHT_ON`, `LIVING_LIGHT_OFF`, `HALLWAY_LIGHT_ON` sau
+`HALLWAY_LIGHT_OFF`. Arduino raporteaz? booleenii `living_light` ?i `hallway_light`
+ca st?ri logice, nu nivelul instantaneu al LED-ului; pauzele dintre clipiri nu
+fac butoanele din interfa?? s? treac? pe OFF. Releul ?ncuietorii r?m?ne separat.
+
+Pentru test, ?ncarc? aceast? versiune nou? de `SmartHomeMega.ino` pe Arduino ?i
+actualizeaz? `hardware/sensors.py` pe Raspberry, apoi reporne?te backendul.
+Firmware-ul anterior nu recunoa?te comenzile noi pentru lumini. Nu sunt necesare
+biblioteci sau conexiuni suplimentare pentru indicatorul D13.
 
 ## Citiri și conexiune
 

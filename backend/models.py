@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 SystemMode = Literal["home", "away", "night"]
 DeviceId = Literal["living_light", "hallway_light", "fan_relay", "door_lock"]
@@ -32,6 +32,29 @@ class DeviceStates(BaseModel):
     hallway_light: bool
     fan_relay: bool
     door_lock: bool
+
+
+class AutomationSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    hallway_home_seconds: int = Field(default=60, ge=1, le=3600, strict=True)
+    hallway_night_seconds: int = Field(default=30, ge=1, le=3600, strict=True)
+    hallway_away_seconds: int = Field(default=30, ge=1, le=3600, strict=True)
+    hallway_manual_off_seconds: int = Field(default=30, ge=0, le=3600, strict=True)
+    door_unlock_seconds: int = Field(default=10, ge=1, le=120, strict=True)
+    gas_fan_off_seconds: int = Field(default=8, ge=1, le=3600, strict=True)
+
+    def effective(self, demo_mode: bool) -> AutomationSettings:
+        if not demo_mode:
+            return self
+        return AutomationSettings(
+            hallway_home_seconds=10, hallway_night_seconds=5, hallway_away_seconds=5,
+            hallway_manual_off_seconds=0, door_unlock_seconds=5,
+            gas_fan_off_seconds=self.gas_fan_off_seconds,
+        )
+
+
+class DemoModeRequest(BaseModel):
+    enabled: bool = Field(strict=True)
 
 
 class AutomationRule(BaseModel):
@@ -65,6 +88,10 @@ class SystemSnapshot(BaseModel):
     devices: DeviceStates
     rules: list[AutomationRule]
     recent_events: list[SecurityEvent]
+    automation_settings: AutomationSettings = Field(default_factory=AutomationSettings)
+    door_unlock_seconds_applied: int | None = None
+    demo_mode: bool = False
+    effective_automation_settings: AutomationSettings = Field(default_factory=AutomationSettings)
 
 
 class LoginRequest(BaseModel):

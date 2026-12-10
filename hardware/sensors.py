@@ -135,6 +135,9 @@ class HardwareManager:
         self._real_values: dict[str, float | bool] = {}
         self._real_read_at: dict[str, float] = {}
         self._last_telemetry_at: float | None = None
+        self._pending_pir_motion_at: float | None = None
+        self._door_timeout_applied: int | None = None
+        self._door_timeout_last_sent: tuple[int, float] | None = None
         self._arduino_port_override = os.getenv("ARDUINO_SERIAL_PORT", "").strip()
         if simulation_mode is None:
             self._is_pi = detect_raspberry_pi() or bool(self._arduino_port_override)
@@ -391,6 +394,8 @@ class HardwareManager:
 
             now = time.monotonic()
             self._last_telemetry_at = now
+            if pir_i:
+                self._pending_pir_motion_at = now
             physical = {"motion_detected": bool(pir_i)}
             if gas_i >= 0:
                 physical["gas_level"] = self._cached_gas
@@ -413,8 +418,17 @@ class HardwareManager:
 
             self._apply_arduino_access(payload)
 
+            reported_timeout = payload.get("door_unlock_seconds")
+            if type(reported_timeout) is int and 1 <= reported_timeout <= 120:
+                self._door_timeout_applied = reported_timeout
+
+            # Logical light states stay ON during the shared LED's blink pauses.
+            for light in ("living_light", "hallway_light"):
+                if isinstance(payload.get(light), bool):
+                    self._devices[light] = payload[light]
+
             # A ventilation reading must not overwrite the door's reported state.
-            if gas_i > 450 and self._arduino_relay_device != "door_lock":
+            if gas_i > 450 and self._arduino_relay_device not in {"door_lock", "living_light", "hallway_light"}:
                 self._devices[self._arduino_relay_device] = True
 
         return True
@@ -448,6 +462,7 @@ class HardwareManager:
                     logger.debug("Arduino serial read error: %s", exc)
                     conn = self._serial_conn
                     self._serial_conn = None
+                    self._door_timeout_applied = None
                     try:
                         if conn is not None:
                             conn.close()
@@ -814,6 +829,8 @@ class HardwareManager:
         if self._pir_device is not None and (now - self._pir_init_time) >= self._pir_warmup_sec:
             self._real_values["motion_detected"] = motion
             self._real_read_at["motion_detected"] = now
+            if motion:
+                self._pending_pir_motion_at = now
         if self._door_device is not None:
             self._real_values["door_open"] = door_open
             self._real_read_at["door_open"] = now
@@ -863,6 +880,41 @@ class HardwareManager:
                 "sensor_age_seconds": ages,
             }
 
+    @property
+    def door_unlock_seconds_applied(self) -> int | None:
+        with self._lock:
+            return self._door_timeout_applied
+
+    def consume_pir_motion(self) -> bool:
+        """Consume a recent physical PIR event once, even if its level fell.
+
+        The reader may receive both HIGH and LOW before the 1 Hz rules loop.
+        UI snapshots still report the actual current level, not this event latch.
+        """
+        with self._lock:
+            detected_at = self._pending_pir_motion_at
+            self._pending_pir_motion_at = None
+            return detected_at is not None and time.monotonic() - detected_at < 2.0
+
+    def configure_door_timeout(self, seconds: int) -> None:
+        """Synchronize persisted timeout; retry until telemetry confirms it."""
+        if type(seconds) is not int or not 1 <= seconds <= 120:
+            raise ValueError("Door unlock timeout must be 1..120 seconds")
+        with self._lock:
+            if self._is_pi and not self._arduino_active:
+                self._rfid_auto_relock_sec = float(seconds)
+                self._door_timeout_applied = seconds
+                return
+            if self._serial_conn is None or self._door_timeout_applied == seconds:
+                return
+            now = time.monotonic()
+            if self._door_timeout_last_sent is not None:
+                last_value, last_at = self._door_timeout_last_sent
+                if last_value == seconds and now - last_at < 2.0:
+                    return
+            self._send_arduino_command(f"DOOR_TIMEOUT={seconds}")
+            self._door_timeout_last_sent = (seconds, now)
+
     def get_devices(self) -> dict[str, bool]:
         """Return a copy of all logical actuator states."""
         with self._lock:
@@ -880,6 +932,10 @@ class HardwareManager:
             if self._is_pi and self._serial_conn is not None:
                 if device_id == "door_lock":
                     self._send_arduino_command("LOCK" if target_state else "UNLOCK")
+                elif device_id == "living_light":
+                    self._send_arduino_command("LIVING_LIGHT_ON" if target_state else "LIVING_LIGHT_OFF")
+                elif device_id == "hallway_light":
+                    self._send_arduino_command("HALLWAY_LIGHT_ON" if target_state else "HALLWAY_LIGHT_OFF")
                 elif device_id == self._arduino_relay_device:
                     self._send_arduino_command("RELAY_ON" if target_state else "RELAY_OFF")
             elif self._is_pi and device_id in self._gpio_relays:

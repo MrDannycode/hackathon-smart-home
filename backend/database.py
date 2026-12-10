@@ -7,7 +7,7 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-from backend.models import AutomationRule, EventSeverity, SecurityEvent, SystemMode
+from backend.models import AutomationRule, AutomationSettings, EventSeverity, SecurityEvent, SystemMode
 
 DEFAULT_RULES: tuple[dict[str, object], ...] = (
     {
@@ -133,6 +133,38 @@ class Database:
             ).fetchone()
             val = row["value"] if row else "home"
             return val if val in {"home", "away", "night"} else "home"  # type: ignore[return-value]
+
+    def get_automation_settings(self) -> AutomationSettings:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT value FROM system_state WHERE key = 'automation_settings'"
+            ).fetchone()
+            return AutomationSettings.model_validate_json(row["value"]) if row else AutomationSettings()
+
+    def set_automation_settings(self, settings: AutomationSettings) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO system_state (key, value) VALUES ('automation_settings', ?)",
+                (settings.model_dump_json(),),
+            )
+            self._conn.commit()
+
+    def get_demo_mode(self) -> bool:
+        with self._lock:
+            row = self._conn.execute("SELECT value FROM system_state WHERE key = 'demo_mode'").fetchone()
+            return bool(row and row["value"] == "1")
+
+    def set_demo_mode(self, enabled: bool) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO system_state (key, value) VALUES ('demo_mode', ?)",
+                ("1" if enabled else "0",),
+            )
+            self._conn.commit()
+
+    def get_effective_automation_settings(self) -> AutomationSettings:
+        with self._lock:
+            return self.get_automation_settings().effective(self.get_demo_mode())
 
     def set_mode(self, mode: SystemMode) -> None:
         with self._lock:

@@ -1,0 +1,50 @@
+--- a/Arduino/Rfid_deblocare_releu_usa_daniel/Rfid_deblocare_releu_usa_daniel.ino
++++ b/Arduino/Rfid_deblocare_releu_usa_daniel/Rfid_deblocare_releu_usa_daniel.ino
+@@ -42,9 +42,11 @@
+ unsigned long lastTelemetry = 0;
+ unsigned long lastDhtRead = 0;
+ 
+-// Aceleasi valori de rezerva ca in programul anterior.
+-float temperature = 22.5;
+-float humidity = 45.0;
++// Numeric transport placeholders are never valid measurements.
++float temperature = 0.0;
++float humidity = 0.0;
++bool climateValid = false;
++unsigned long lastValidClimate = 0;
+ 
+ char commandBuffer[32];
+ byte commandLength = 0;
+@@ -233,12 +235,13 @@
+   float newTemperature = dht.readTemperature();
+   float newHumidity = dht.readHumidity();
+ 
+-  if (!isnan(newTemperature)) {
++  if (isfinite(newTemperature) && isfinite(newHumidity) &&
++      newTemperature >= 0 && newTemperature <= 50 &&
++      newHumidity >= 20 && newHumidity <= 90) {
+     temperature = roundf(newTemperature * 10.0f) / 10.0f;
+-  }
+-
+-  if (!isnan(newHumidity)) {
+     humidity = roundf(newHumidity * 10.0f) / 10.0f;
++    climateValid = true;
++    lastValidClimate = millis();
+   }
+ }
+ 
+@@ -271,6 +274,14 @@
+   Serial.print(getAuthStatus());
+   Serial.print(F("\",\"sig\":"));
+   Serial.print(checksum);
++  unsigned long climateAge = millis() - lastValidClimate;
++  bool valid = climateValid && climateAge < 5000;
++  Serial.print(F(",\"temp_valid\":"));
++  Serial.print(valid ? F("true") : F("false"));
++  Serial.print(F(",\"hum_valid\":"));
++  Serial.print(valid ? F("true") : F("false"));
++  Serial.print(F(",\"climate_age_ms\":"));
++  Serial.print(climateAge);
+   Serial.println(F("}"));
+ }
+ 
