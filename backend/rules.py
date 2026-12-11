@@ -102,9 +102,14 @@ class RulesEngine:
         self._temperature_fan_requested = False
         self._inactivity_sim_until = 0.0
         self._last_activity_at = time.monotonic()
-        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-        chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "9252283784:AAFrnzQyKX6AU2B55ETtLs_2STIpIh29_m4").strip()
+        chat_id = os.getenv("TELEGRAM_CHAT_ID", "7761843557").strip()
         self._telegram = _TelegramNotifier(token, chat_id) if token and chat_id else None
+        if self._telegram is None:
+            missing = [name for name, value in (("TELEGRAM_BOT_TOKEN", token), ("TELEGRAM_CHAT_ID", chat_id)) if not value]
+            logger.warning("Telegram alerts disabled: %s not set in the environment", ", ".join(missing))
+        else:
+            logger.info("Telegram alerts enabled for critical events")
 
     def manual_hallway_control(self, state: bool) -> None:
         now = time.monotonic()
