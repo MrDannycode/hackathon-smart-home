@@ -80,6 +80,9 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
         automation_settings=db.get_automation_settings(),
         demo_mode=db.get_demo_mode(),
         effective_automation_settings=db.get_effective_automation_settings(),
+        kiosk_card_lock=app.state.settings.kiosk_card_lock,
+        kiosk_auto_sleep_seconds=app.state.settings.kiosk_auto_sleep_seconds,
+        alarm_lamp=hardware.alarm_lamp_active,
         door_unlock_seconds_applied=(
             None if sensor_connection["source"] == "arduino" and not sensor_connection["connected"]
             else hardware.door_unlock_seconds_applied
@@ -90,10 +93,41 @@ def build_snapshot(app: FastAPI) -> SystemSnapshot:
 async def broadcast_state(app: FastAPI) -> None:
     """Broadcast current SystemSnapshot to all connected WebSocket clients."""
     ws_manager: WebSocketManager = app.state.ws_manager
+    # Every alarm change ends with a broadcast, so keep the lamp in step here.
+    app.state.hardware.set_alarm_lamp(app.state.db.get_alarm_active())
     snapshot = build_snapshot(app)
     await ws_manager.broadcast(
         {"type": "state_update", "data": snapshot.model_dump()}
     )
+
+
+def _mask_uid(uid: str) -> str:
+    uid = str(uid or "")
+    return f"…{uid[-4:]}" if len(uid) > 4 else uid
+
+
+async def process_card_scans(app: FastAPI) -> None:
+    """Log RFID scans and tell clients, so the kiosk can wake on a valid card."""
+    hardware: HardwareManager = app.state.hardware
+    db: Database = app.state.db
+    ws_manager: WebSocketManager = app.state.ws_manager
+    for scan in hardware.consume_card_scans():
+        granted = bool(scan.get("granted"))
+        uid = _mask_uid(scan.get("uid", ""))
+        ev = db.add_event(
+            event_type="rfid_granted" if granted else "rfid_denied",
+            severity="info" if granted else "warning",
+            message=(
+                f"Card RFID autorizat ({uid}) - acces permis"
+                if granted
+                else f"Card RFID neautorizat ({uid}) - acces refuzat"
+            ),
+            mode_at_event=db.get_mode(),
+        )
+        await ws_manager.broadcast({"type": "rfid_scan", "data": {"granted": granted, "event_id": ev.id}})
+        await ws_manager.broadcast(
+            {"type": "security_event", "data": ev.model_dump(), "alarm_active": db.get_alarm_active()}
+        )
 
 
 async def sensor_automation_loop(app: FastAPI) -> None:
@@ -143,6 +177,8 @@ async def sensor_automation_loop(app: FastAPI) -> None:
                 motion_inputs_available=motion_inputs_available,
                 camera_meta=camera.get_activity(),
             )
+
+            await process_card_scans(app)
 
             alarm_active = db.get_alarm_active()
             for ev in new_events:
@@ -260,6 +296,33 @@ def create_app(
 
         set_session_cookie(request, response, s)
         return {"authenticated": True}
+
+    @app.post("/api/kiosk/unlock", dependencies=[Depends(require_auth)])
+    async def kiosk_pin_unlock(payload: LoginRequest, request: Request) -> dict[str, bool]:
+        """PIN fallback for the card-locked kiosk sleep screen (lost card, no Arduino)."""
+        s: Settings = request.app.state.settings
+        limiter: LoginRateLimiter = request.app.state.rate_limiter
+        db: Database = request.app.state.db
+        if not limiter.check_and_record(get_client_ip(request)):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Prea multe încercări. Așteptați 60 de secunde.",
+            )
+        if not verify_pin(payload.pin, s):
+            db.add_event(
+                event_type="kiosk_pin_denied",
+                severity="warning",
+                message="PIN greșit la deblocarea ecranului",
+                mode_at_event=db.get_mode(),
+            )
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="PIN incorect")
+        db.add_event(
+            event_type="kiosk_pin_unlock",
+            severity="info",
+            message="Ecran deblocat cu PIN (fără card)",
+            mode_at_event=db.get_mode(),
+        )
+        return {"ok": True}
 
     @app.post("/api/logout")
     async def logout(response: Response) -> dict[str, bool]:

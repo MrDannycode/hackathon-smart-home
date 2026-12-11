@@ -126,3 +126,39 @@ nu este tratat drept confirmare ca iesirea D7 s-a activat.
 `LOCK` si `UNLOCK` controleaza doar D4, fara sa schimbe ventilatia.
 LED-ul arata comanda de releu, nu confirma rotatia unui ventilator real.
 Incarca din nou sketch-ul, inchide Serial Monitor si reporneste backendul.
+
+## Lampa rotunda de alerta (releu pe D6)
+
+Lampa de pe partea stanga a suportului este comandata printr-un releu pe **D6**.
+Cat timp o alerta este activa (SOS, gaz, intrus, cadere etc.), lampa clipeste
+lent: **700 ms aprinsa, 700 ms stinsa**. Clipirea se face pe Arduino cu `millis()`,
+fara `delay()`, deci RFID-ul, senzorii si comunicatia continua normal.
+
+| Element | Detaliu |
+| --- | --- |
+| Releu lampa IN | D6 |
+| Comenzi seriale | `ALARM_LAMP_ON` / `ALARM_LAMP_OFF` |
+| Telemetrie | `alarm_lamp: true/false` (starea comandata, nu nivelul instantaneu) |
+| Dupa pornire/reset | stinsa |
+
+- Backendul trimite comanda la fiecare schimbare a alertei si o retrimite daca
+  telemetria arata altceva (de exemplu dupa un reset al placii in timpul alertei).
+- Oprirea alertei din interfata („Opreste alerta”) stinge lampa.
+- **Polaritate:** multe module releu sunt active pe LOW. Daca lampa sta aprinsa
+  cand nu e alerta, schimba `ALARM_LAMP_ON_LEVEL` din `HIGH` in `LOW` si reincarca sketch-ul.
+- Lampa de 230 V se leaga doar prin contactele releului (COM/NO), niciodata direct la Arduino.
+
+## Deblocarea ecranului cu cartela
+
+Acelasi cititor RC522 trimite evenimentul de card (`rfid_uid`, `access`). Backendul
+il inregistreaza in jurnal (`rfid_granted` / `rfid_denied`) si anunta interfata:
+
+- Pe kiosk (ecranul local al Pi-ului), modul somn **nu** se mai deschide la atingere.
+  Se deschide doar cu un card autorizat. Un card necunoscut afiseaza „Card neautorizat”.
+- Ecranul porneste blocat la deschiderea paginii si revine singur in somn dupa
+  2 minute fara atingeri (`KIOSK_AUTO_SLEEP_SECONDS`, 0 = niciodata).
+- **PIN de rezerva** (card pierdut / Arduino deconectat): tineti apasat 3 secunde pe
+  ecranul de somn si introduceti `REMOTE_PIN` (implicit `1234`, schimbati-l!). Limita: 5 incercari/minut.
+- Alertele active apar pe ecranul blocat, dar detaliile se vad doar dupa deblocare.
+- Cardul autorizat deschide si incuietoarea (comportamentul existent al Arduino).
+- Dezactivare: `KIOSK_CARD_LOCK=0`. Telefoanele/browserele de la distanta nu sunt afectate.

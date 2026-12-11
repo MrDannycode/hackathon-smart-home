@@ -1551,8 +1551,13 @@
     <div
       x-show="sleepMode"
       x-cloak
-      @click="wakeFromSleep()"
-      class="fixed inset-0 z-50 bg-[#020408] text-slate-500 flex flex-col items-center justify-between p-6 cursor-pointer"
+      @click="onSleepTap()"
+      @pointerdown="startSleepHold()"
+      @pointerup="cancelSleepHold()"
+      @pointerleave="cancelSleepHold()"
+      @pointercancel="cancelSleepHold()"
+      @contextmenu.prevent
+      class="fixed inset-0 z-50 bg-[#020408] text-slate-500 flex flex-col items-center justify-between p-6 cursor-pointer select-none"
     >
       <div class="flex items-center gap-2 text-xs text-slate-600">
         <svg class="w-4 h-4 text-indigo-400/60" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -1563,10 +1568,56 @@
 
       <div class="text-center">
         <div class="text-6xl sm:text-7xl font-bold tracking-tight text-slate-400/70 tabular-nums" x-text="clockText"></div>
-        <p class="mt-3 text-xs text-slate-600">Atingeți oriunde pe ecran pentru trezire</p>
+        <p x-show="!sleepRequiresCard" class="mt-3 text-xs text-slate-600">Atingeți oriunde pe ecran pentru trezire</p>
+        <div x-show="sleepRequiresCard" class="mt-4 flex flex-col items-center gap-2">
+          <svg class="w-10 h-10 text-indigo-400/50" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path stroke-linecap="round" d="M7 10h5M7 14h3" />
+            <path stroke-linecap="round" d="M15.5 9.5a3 3 0 010 5M17.5 8a5.5 5.5 0 010 8" />
+          </svg>
+          <p class="text-xs text-slate-500">Ecran blocat • Apropiați cardul de cititor</p>
+        </div>
+        <p
+          x-show="alarmActive"
+          class="mt-4 px-4 py-2 rounded-xl bg-red-900/40 border border-red-700/60 text-sm font-bold text-red-300 animate-pulse"
+        >ALERTĂ ACTIVĂ<span x-show="sleepRequiresCard"> • deblocați cu cardul pentru detalii</span></p>
+        <p
+          x-show="sleepHint"
+          class="mt-3 text-sm font-semibold"
+          :class="sleepHint.startsWith('Card neautorizat') ? 'text-red-400' : 'text-amber-300/80'"
+          x-text="sleepHint"
+        ></p>
       </div>
 
-      <div class="text-[11px] text-slate-700 uppercase tracking-widest">Tap to wake up</div>
+      <div class="text-[11px] text-slate-700 uppercase tracking-widest" x-text="sleepRequiresCard ? 'Card RFID • PIN: țineți apăsat 3 s' : 'Tap to wake up'"></div>
+
+      <!-- PIN de rezervă (card pierdut / Arduino deconectat) -->
+      <div
+        x-show="sleepPinOpen"
+        x-cloak
+        @click.stop
+        @pointerdown.stop
+        class="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4 cursor-default"
+      >
+        <div class="bg-card border border-line rounded-2xl p-5 w-full max-w-xs shadow-2xl">
+          <p class="text-center text-sm font-bold text-main mb-1">Deblocare fără card</p>
+          <p class="text-center text-xs text-sub mb-3">Introduceți PIN-ul</p>
+          <div class="flex justify-center gap-3 mb-3">
+            <template x-for="idx in [0, 1, 2, 3]" :key="idx">
+              <div class="w-4 h-4 rounded-full border-2 transition" :class="sleepPinInput.length > idx ? 'bg-accent border-accent' : 'border-line2'"></div>
+            </template>
+          </div>
+          <p x-show="sleepPinError" class="text-center text-xs font-bold text-danger mb-2" x-text="sleepPinError"></p>
+          <div class="grid grid-cols-3 gap-2">
+            <template x-for="d in [1,2,3,4,5,6,7,8,9]" :key="d">
+              <button type="button" @click="appendSleepPinDigit(d)" class="touch-target btn-tactile h-12 rounded-xl bg-chip hover:bg-chip2 text-lg font-bold text-main border border-line" x-text="d"></button>
+            </template>
+            <button type="button" @click="closeSleepPin()" class="touch-target btn-tactile h-12 rounded-xl bg-chip/80 hover:bg-chip2 text-xs font-bold text-main border border-line">Anulează</button>
+            <button type="button" @click="appendSleepPinDigit(0)" class="touch-target btn-tactile h-12 rounded-xl bg-chip hover:bg-chip2 text-lg font-bold text-main border border-line">0</button>
+            <button type="button" @click="sleepPinInput = sleepPinInput.slice(0, -1); sleepPinError = ''" class="touch-target btn-tactile h-12 rounded-xl bg-chip/80 hover:bg-chip2 text-xs font-bold text-main border border-line">Del</button>
+          </div>
+        </div>
+      </div>
     </div>
 
 
