@@ -30,6 +30,7 @@ from backend.auth import (
 from backend.config import Settings, get_settings
 from backend.database import Database, utc_now_iso
 from backend.models import (
+    AudioTestRequest,
     AutomationSettings,
     CameraMeta,
     DemoModeRequest,
@@ -47,6 +48,7 @@ from backend.models import (
 )
 from backend.rules import RulesEngine
 from backend.ws_manager import WebSocketManager
+from hardware.audio import AudioManager
 from hardware.camera import CameraManager
 from hardware.sensors import HardwareManager
 
@@ -101,11 +103,28 @@ async def broadcast_state(app: FastAPI) -> None:
     """Broadcast current SystemSnapshot to all connected WebSocket clients."""
     ws_manager: WebSocketManager = app.state.ws_manager
     # Every alarm change ends with a broadcast, so keep the lamp in step here.
-    app.state.hardware.set_alarm_lamp(app.state.db.get_alarm_active())
+    alarm_active = app.state.db.get_alarm_active()
+    app.state.hardware.set_alarm_lamp(alarm_active)
+    audio: AudioManager = app.state.audio
+    audio.set_alarm(alarm_active)
+    announce_door_change(app)
     snapshot = build_snapshot(app)
     await ws_manager.broadcast(
         {"type": "state_update", "data": snapshot.model_dump()}
     )
+
+
+def announce_door_change(app: FastAPI) -> None:
+    """Speaker feedback for the lock (card, app button, auto-relock)."""
+    locked = app.state.hardware.get_devices().get("door_lock")
+    previous = getattr(app.state, "door_locked_prev", None)
+    app.state.door_locked_prev = locked
+    if previous is None or previous == locked:
+        return
+    if locked:
+        app.state.audio.announce("ok", "Ușa a fost încuiată.")
+    else:
+        app.state.audio.announce("chime", "Ușa a fost descuiată.")
 
 
 def _mask_uid(uid: str) -> str:
@@ -131,6 +150,8 @@ async def process_card_scans(app: FastAPI) -> None:
             ),
             mode_at_event=db.get_mode(),
         )
+        if not granted:
+            app.state.audio.announce("denied", "Card neautorizat.")
         await ws_manager.broadcast({"type": "rfid_scan", "data": {"granted": granted, "event_id": ev.id}})
         await ws_manager.broadcast(
             {"type": "security_event", "data": ev.model_dump(), "alarm_active": db.get_alarm_active()}
@@ -232,8 +253,17 @@ def create_app(
             prefer_synthetic=prefer_synthetic_camera,
         )
         camera.start()
+        audio = AudioManager(
+            sounds_dir=cfg.data_dir / "sounds",
+            enabled=cfg.audio_enabled,
+            volume=cfg.audio_volume,
+            sink=cfg.audio_sink,
+            bt_mac=cfg.audio_bt_mac,
+        )
+        audio.start()
 
         app.state.settings = cfg
+        app.state.audio = audio
         app.state.db = db
         app.state.hardware = hardware
         app.state.camera = camera
@@ -259,6 +289,7 @@ def create_app(
             with contextlib.suppress(asyncio.CancelledError):
                 await loop_task
             camera.stop()
+            audio.stop()
             hardware.close()
             db.close()
             logger.info("Smart Home server shut down cleanly")
@@ -439,11 +470,27 @@ def create_app(
             mode_at_event=db.get_mode(),
         )
         request.app.state.rules_engine.notify_event(ev)
+        request.app.state.audio.say("Alertă S O S. Ajutorul a fost anunțat.")
         await request.app.state.ws_manager.broadcast(
             {"type": "security_event", "data": ev.model_dump(), "alarm_active": True}
         )
         await broadcast_state(request.app)
         return {"ok": True, "alarm_active": True, "event": ev.model_dump()}
+
+    @app.get("/api/audio", dependencies=[Depends(require_auth)])
+    async def audio_status(request: Request) -> dict[str, object]:
+        return request.app.state.audio.status()
+
+    @app.post("/api/audio/test", dependencies=[Depends(require_auth)])
+    async def audio_test(payload: AudioTestRequest, request: Request) -> dict[str, object]:
+        audio: AudioManager = request.app.state.audio
+        if not audio.available:
+            raise HTTPException(status_code=503, detail="Sistemul audio nu este disponibil")
+        if payload.sound == "speech":
+            queued = audio.say("Test boxă. Sistemul audio funcționează.") or audio.play("ok")
+        else:
+            queued = audio.play(payload.sound)
+        return {"ok": queued, "audio": audio.status()}
 
     @app.get("/api/rules", dependencies=[Depends(require_auth)])
     async def list_rules(request: Request) -> dict[str, list[AutomationRule]]:

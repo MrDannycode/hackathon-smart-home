@@ -230,4 +230,10 @@ class CameraManager:
 | `POST /api/simulate` | `fall` runs a simulated person (stands, then lies down) through the real pipeline; `inactivity` forces idle time for ~90 s; `reset` clears both. |
 | Telegram | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` come **only** from the environment. Never hardcode them. |
 
+## 6. Speaker / Audio (added)
+
+`hardware/audio.py` (`AudioManager`) plays generated WAV tones (and Romanian speech through `espeak-ng` when installed) on the default output. On the Pi this is a Bluetooth speaker through PipeWire. Siren loops while `alarm_active`. The backend also announces lock changes and denied cards. `GET /api/audio` returns status and `POST /api/audio/test` (`{"sound": "chime|siren|denied|ok|speech"}`) plays a sound; both require auth. Env: `AUDIO_ENABLED`, `AUDIO_VOLUME`, `AUDIO_SINK`, `AUDIO_BT_MAC`. Tests force `AUDIO_ENABLED=0`. Setup: `docs/AUDIO_SETUP.md`.
+
+The Mega's D4 relay now drives the blinking alarm lamp. `door_lock` is logical only on the Mega (`DOOR_RELAY_PIN -1`).
+
 Frontend: the app name and tagline live in `brand` (`frontend/app.js`). The logo is the `#logo-nido` symbol in `index.html`; per-theme colors are `--logo-*` tokens and the background waves are `--wave-1/2` in `styles.css`.

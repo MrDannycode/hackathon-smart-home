@@ -147,7 +147,9 @@ function smartHomeApp() {
     theme: "luminos",
     themes: THEMES,
     themeMenuOpen: false,
-    monitorView: "senior", // "senior" = Cameră Senior | "hall" = Hol
+    audioStatus: null,
+    audioBusy: false,
+    monitorView: "senior", // "senior" = Cameră prioritară | "hall" = Hol
 
     // Monitorizare persoană (activitate / inactivitate / cădere)
     cameraMeta: null, // metadate anonime din backend, dacă există: person_detected, motion_level, inactivity_seconds, fall_alert
@@ -222,14 +224,14 @@ function smartHomeApp() {
       { id: "garden_light", label: "Grădină", backend: true },
     ],
 
-    // Secondary 2x3 camera tiles (5 offline room images + entrance preview)
+    // Secondary 2x3 camera tiles: the live priority camera first, then 5 offline room images
     secondaryCameraTiles: [
+      { id: "prioritara", label: "Cameră prioritară", image: "", isLiveDoor: true },
       { id: "dormitor", label: "Dormitor", image: "./assets/cameras/dormitor.jpg", isLiveDoor: false },
       { id: "bucatarie", label: "Bucătărie", image: "./assets/cameras/bucatarie.jpg", isLiveDoor: false },
       { id: "hol", label: "Hol", image: "./assets/cameras/hol.jpg", isLiveDoor: false },
       { id: "living", label: "Living room", image: "./assets/cameras/living.jpg", isLiveDoor: false },
       { id: "spate", label: "Spatele casei", image: "./assets/cameras/spate.jpg", isLiveDoor: false },
-      { id: "intrare_prev", label: "Ușa de la intrare (Previzualizare)", image: "", isLiveDoor: true },
     ],
 
     // Tab 4: Interactive 2D house floorplan rooms
@@ -1721,6 +1723,45 @@ function smartHomeApp() {
           this.rfidState = "waiting";
         }
         this.showToast("Alertă oprită");
+      }
+    },
+
+    // --- Boxă / sistem audio ---
+    get audioStatusLabel() {
+      const a = this.audioStatus;
+      if (!a) return "--";
+      if (!a.enabled) return "Dezactivată";
+      if (!a.available) return "Indisponibilă";
+      if (a.bluetooth_mac_configured && a.bluetooth_connected === false) return "Bluetooth deconectat";
+      return a.tts ? "Pregătită (cu voce)" : "Pregătită";
+    },
+
+    async loadAudioStatus() {
+      try {
+        this.audioStatus = await this.apiFetch("/api/audio");
+      } catch (_) {
+        this.audioStatus = null;
+      }
+    },
+
+    async testAudio(sound) {
+      if (this.audioBusy) return;
+      this.audioBusy = true;
+      try {
+        const res = await this.apiFetch("/api/audio/test", {
+          method: "POST",
+          body: JSON.stringify({ sound }),
+        });
+        if (res && res.audio) this.audioStatus = res.audio;
+        if (sound === "speech" && res && res.audio && !res.audio.tts) {
+          this.showToast("Fără voce: instalează espeak-ng pe Raspberry Pi");
+        } else {
+          this.showToast("Sunet trimis la boxă");
+        }
+      } catch (err) {
+        this.showToast(err.message);
+      } finally {
+        this.audioBusy = false;
       }
     },
 

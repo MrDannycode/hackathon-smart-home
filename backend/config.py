@@ -39,6 +39,17 @@ class Settings:
     kiosk_auto_sleep_seconds: int = field(
         default_factory=lambda: max(0, int(os.getenv("KIOSK_AUTO_SLEEP_SECONDS", "120")))
     )
+    # Audio notifications (Bluetooth speaker on the Pi). See docs/AUDIO_SETUP.md.
+    audio_enabled: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("AUDIO_ENABLED"), True)
+    )
+    audio_volume: int = field(
+        default_factory=lambda: max(0, min(100, int(os.getenv("AUDIO_VOLUME", "80"))))
+    )
+    # Optional PulseAudio/PipeWire sink name; empty = system default output.
+    audio_sink: str = field(default_factory=lambda: os.getenv("AUDIO_SINK", ""))
+    # Optional speaker MAC (AA:BB:CC:DD:EE:FF): reconnected automatically if it sleeps.
+    audio_bt_mac: str = field(default_factory=lambda: os.getenv("AUDIO_BT_MAC", ""))
     session_ttl_seconds: int = 12 * 3600
     login_max_attempts_per_min: int = 5
 

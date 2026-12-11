@@ -303,7 +303,7 @@
                 :aria-pressed="monitorView === 'senior'"
                 class="btn-tactile min-h-[30px] px-2 text-xs font-extrabold"
                 :class="monitorView === 'senior' ? 'bg-accent text-accent-ink' : 'bg-soft text-sub'"
-              >Cameră Senior</button>
+              >Cameră prioritară</button>
               <button
                 type="button"
                 @click="setMonitorView('hall')"
@@ -663,16 +663,8 @@
         <div class="sm:col-span-7 bg-card border border-line rounded-2xl p-3 flex flex-col gap-2 min-w-0">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <h2 class="text-base font-extrabold text-main truncate" x-text="monitorView === 'senior' ? 'Cameră Senior' : 'Hol — intrare'"></h2>
+              <h2 class="text-base font-extrabold text-main truncate">Cameră prioritară</h2>
               <p class="text-xs text-muted truncate" x-text="`Sursă: ${cameraBackend} • ${personStateLabel}`"></p>
-            </div>
-            <div class="flex rounded-lg overflow-hidden border border-line2 shrink-0" role="group" aria-label="Mod afișare">
-              <button type="button" @click="setMonitorView('senior')" :aria-pressed="monitorView === 'senior'"
-                class="btn-tactile min-h-[36px] px-2.5 text-xs font-extrabold"
-                :class="monitorView === 'senior' ? 'bg-accent text-accent-ink' : 'bg-soft text-sub'">Cameră Senior</button>
-              <button type="button" @click="setMonitorView('hall')" :aria-pressed="monitorView === 'hall'"
-                class="btn-tactile min-h-[36px] px-2.5 text-xs font-extrabold border-l border-line2"
-                :class="monitorView === 'hall' ? 'bg-accent text-accent-ink' : 'bg-soft text-sub'">Hol</button>
             </div>
           </div>
 
@@ -896,6 +888,22 @@
             <div class="rounded-xl border px-2.5 py-2 flex items-center justify-between gap-1" :class="arduinoDisconnected ? 'bg-warn/15 border-warn/60' : 'bg-soft border-line'">
               <span class="text-sub">Senzori</span>
               <span :class="arduinoDisconnected ? 'text-warn' : 'text-main'" x-text="arduinoDisconnected ? 'Deconectați' : 'Conectați'"></span>
+            </div>
+          </div>
+
+          <!-- Boxă (Bluetooth): stare + test -->
+          <div class="rounded-xl border border-line bg-soft px-2.5 py-2 flex flex-col gap-1.5" x-init="loadAudioStatus()">
+            <div class="flex items-center justify-between gap-2 text-xs font-bold">
+              <span class="text-sub">Boxă</span>
+              <span :class="audioStatus && audioStatus.available ? 'text-ok' : 'text-warn'" x-text="audioStatusLabel"></span>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" @click="testAudio('chime')" :disabled="audioBusy"
+                class="touch-target btn-tactile min-h-[40px] rounded-lg bg-chip text-main text-xs font-extrabold disabled:opacity-50">Sunet ușă</button>
+              <button type="button" @click="testAudio('speech')" :disabled="audioBusy"
+                class="touch-target btn-tactile min-h-[40px] rounded-lg bg-chip text-main text-xs font-extrabold disabled:opacity-50">Test voce</button>
+              <button type="button" @click="testAudio('siren')" :disabled="audioBusy"
+                class="touch-target btn-tactile min-h-[40px] rounded-lg bg-chip text-main text-xs font-extrabold disabled:opacity-50">Sirenă</button>
             </div>
           </div>
 

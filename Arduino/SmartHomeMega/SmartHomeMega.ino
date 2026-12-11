@@ -7,10 +7,14 @@
 #define DHTPIN 2
 #define DHTTYPE DHT11
 #define PIR_PIN 3
-#define RELAY_PIN 4
 #define FAN_RELAY_PIN 7
-// Releul lampii rotunde de alerta (partea stanga a suportului).
-#define ALARM_LAMP_PIN 6
+// Releul de pe D4 (lampa de pe hol) este acum lampa de ALERTA: clipeste cat
+// timp alarma este activa. Inainte era actionat de deblocarea usii.
+#define ALARM_LAMP_PIN 4
+// Incuietoarea ramane logica (stare raportata, cronometru de reincuiere),
+// fara iesire fizica. Confirmarea deblocarii se face acum audio, pe boxa.
+// Pune un pin (ex. 5) daca legi din nou un releu separat pentru incuietoare.
+#define DOOR_RELAY_PIN -1
 #define GAS_PIN A0
 
 // Enable only after wiring a physical reed switch. RFID is not a door contact.
@@ -27,8 +31,9 @@ const byte RELAY_LOCKED = LOW;
 // sta aprinsa cand ar trebui sa fie stinsa.
 const byte ALARM_LAMP_ON_LEVEL = HIGH;
 const byte ALARM_LAMP_OFF_LEVEL = (ALARM_LAMP_ON_LEVEL == HIGH) ? LOW : HIGH;
-// Clipire lenta, prietenoasa cu releul: 700 ms aprins, 700 ms stins.
-const unsigned long ALARM_LAMP_HALF_PERIOD_MS = 700;
+// Clipire lenta, prietenoasa cu releul si cu becul: 800 ms aprins, 800 ms
+// stins (~37 comutari/minut). Creste valoarea daca vrei clipire mai rara.
+const unsigned long ALARM_LAMP_HALF_PERIOD_MS = 800;
 
 const unsigned long RFID_INTERVAL_MS = 100;
 const unsigned long CARD_ABSENCE_MS = 500;
@@ -47,13 +52,9 @@ String presentUid = "";
 
 bool doorUnlocked = false;
 bool fanRelayOn = false;
-<<<<<<< HEAD
 bool doorCardPresent = false;
-=======
 bool alarmLampActive = false;
 unsigned long alarmLampStarted = 0;
-bool authorizedCardPresent = false;
->>>>>>> c99c9c46f13ccedb256d4b02ac0c62bda52abe0c
 bool relockPending = false;
 bool livingLightOn = false;
 bool hallwayLightOn = false;
@@ -98,11 +99,9 @@ const char* getAuthStatus() {
 
 void setDoorUnlocked(bool unlocked) {
   doorUnlocked = unlocked;
-
-  digitalWrite(
-    RELAY_PIN,
-    unlocked ? RELAY_UNLOCKED : RELAY_LOCKED
-  );
+#if DOOR_RELAY_PIN >= 0
+  digitalWrite(DOOR_RELAY_PIN, unlocked ? RELAY_UNLOCKED : RELAY_LOCKED);
+#endif
 }
 
 String getUidHex() {
@@ -315,7 +314,7 @@ void processCommand(const char* command) {
     }
   }
 
-  // RELAY_ON/OFF control ventilation on D7, independently of the D4 lock.
+  // RELAY_ON/OFF control ventilation on D7, independently of the lock.
 }
 
 void handleSerialCommands() {
@@ -433,8 +432,10 @@ void sendTelemetry() {
 
 void setup() {
   // Stabilim starea initiala inainte de activarea iesirii.
-  digitalWrite(RELAY_PIN, RELAY_LOCKED);
-  pinMode(RELAY_PIN, OUTPUT);
+#if DOOR_RELAY_PIN >= 0
+  digitalWrite(DOOR_RELAY_PIN, RELAY_LOCKED);
+  pinMode(DOOR_RELAY_PIN, OUTPUT);
+#endif
 
   // Active-HIGH LED representing the ventilation relay; OFF after reset.
   digitalWrite(FAN_RELAY_PIN, LOW);

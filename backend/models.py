@@ -135,6 +135,10 @@ class RuleUpdateRequest(BaseModel):
     threshold: float | None = Field(default=None, ge=0.0, le=2000.0)
 
 
+class AudioTestRequest(BaseModel):
+    sound: Literal["siren", "chime", "denied", "ok", "speech"] = "ok"
+
+
 class SimulateEventRequest(BaseModel):
     event: SimulationEventType
     value: float | bool | None = None

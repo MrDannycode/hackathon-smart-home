@@ -12,6 +12,13 @@ def isolate_telegram(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolate_audio(monkeypatch):
+    # Tests must never play sounds or touch Bluetooth.
+    monkeypatch.setenv("AUDIO_ENABLED", "0")
+    monkeypatch.delenv("AUDIO_BT_MAC", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolate_serial_hardware(monkeypatch):
     monkeypatch.delenv("ARDUINO_SERIAL_PORT", raising=False)
     monkeypatch.delenv("SIMULATION_MODE", raising=False)

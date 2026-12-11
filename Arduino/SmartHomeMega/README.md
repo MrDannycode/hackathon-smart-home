@@ -12,7 +12,7 @@ dependența **Adafruit Unified Sensor**. Serial: **115200 baud**.
 | --- | --- |
 | DHT11 DATA | D2 |
 | PIR OUT | D3 |
-| Releu încuietoare | D4 |
+| Releu lampă de alertă (lampa de pe hol) | D4 |
 | Gaz AO | A0 |
 | LED reprezentand releul ventilatorului | D7 |
 | RC522 SDA/SS | D48 |
@@ -133,16 +133,23 @@ nu este tratat drept confirmare ca iesirea D7 s-a activat.
 LED-ul arata comanda de releu, nu confirma rotatia unui ventilator real.
 Incarca din nou sketch-ul, inchide Serial Monitor si reporneste backendul.
 
-## Lampa rotunda de alerta (releu pe D6)
+## Lampa de alerta (releul de pe D4)
 
-Lampa de pe partea stanga a suportului este comandata printr-un releu pe **D6**.
+Releul de pe **D4**, legat la lampa de pe hol, nu mai urmeaza incuietoarea.
+Acum este lampa de alerta. Incuietoarea a ramas logica: starea LOCKED/UNLOCKED,
+cronometrul de reincuiere si comenzile `LOCK`/`UNLOCK` functioneaza in continuare,
+dar nu mai actioneaza niciun pin (`DOOR_RELAY_PIN -1`). Confirmarea deblocarii se
+aude pe boxa (vezi `docs/AUDIO_SETUP.md`). Daca legi din nou un releu separat
+pentru incuietoare, seteaza `DOOR_RELAY_PIN` la pinul lui (de ex. 5).
+
 Cat timp o alerta este activa (SOS, gaz, intrus, cadere etc.), lampa clipeste
-lent: **700 ms aprinsa, 700 ms stinsa**. Clipirea se face pe Arduino cu `millis()`,
+lent: **800 ms aprinsa, 800 ms stinsa** (~37 comutari pe minut, sigur pentru
+releu si bec). Pentru clipire mai rara, mareste `ALARM_LAMP_HALF_PERIOD_MS`. Clipirea se face pe Arduino cu `millis()`,
 fara `delay()`, deci RFID-ul, senzorii si comunicatia continua normal.
 
 | Element | Detaliu |
 | --- | --- |
-| Releu lampa IN | D6 |
+| Releu lampa IN | D4 (`ALARM_LAMP_PIN`) |
 | Comenzi seriale | `ALARM_LAMP_ON` / `ALARM_LAMP_OFF` |
 | Telemetrie | `alarm_lamp: true/false` (starea comandata, nu nivelul instantaneu) |
 | Dupa pornire/reset | stinsa |
@@ -166,5 +173,5 @@ il inregistreaza in jurnal (`rfid_granted` / `rfid_denied`) si anunta interfata:
 - **PIN de rezerva** (card pierdut / Arduino deconectat): tineti apasat 3 secunde pe
   ecranul de somn si introduceti `REMOTE_PIN` (implicit `1234`, schimbati-l!). Limita: 5 incercari/minut.
 - Alertele active apar pe ecranul blocat, dar detaliile se vad doar dupa deblocare.
-- Cardul autorizat deschide si incuietoarea (comportamentul existent al Arduino).
+- Cardul autorizat deblocheaza logic si incuietoarea (se anunta pe boxa).
 - Dezactivare: `KIOSK_CARD_LOCK=0`. Telefoanele/browserele de la distanta nu sunt afectate.
