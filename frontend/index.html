@@ -48,7 +48,7 @@
     }
   </style>
   <script defer src="/vendor/alpine.min.js"></script>
-  <script src="/app.js?v=20261210-theme"></script>
+  <script src="/app.js?v=20261211-sensors"></script>
 </head>
 <body class="bg-app text-main antialiased overflow-x-hidden">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -420,7 +420,7 @@
             <div class="flex items-center justify-between gap-1 text-xs font-bold text-muted">
               <span>Aer</span>
               <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase"
-                :class="isGasCritical ? 'bg-danger-fill text-white' : (isAirQualityWarning ? 'bg-warn-fill text-onbright' : 'bg-ok/15 text-ok')"
+                :class="airPurityPercent == null ? 'bg-chip text-muted' : (isGasCritical ? 'bg-danger-fill text-white' : (isAirQualityWarning ? 'bg-warn-fill text-onbright' : 'bg-ok/15 text-ok'))"
                 x-text="airPurityBadgeText"></span>
             </div>
             <div>
@@ -431,7 +431,7 @@
               <div class="h-1.5 w-full rounded-full bg-chip overflow-hidden mt-1.5">
                 <div class="h-full rounded-full meter-fill"
                   :class="isGasCritical ? 'bg-danger-fill' : (isAirQualityWarning ? 'bg-warn-fill' : 'bg-ok-fill')"
-                  :style="`width: ${airPurityPercent}%`"></div>
+                  :style="`width: ${airPurityPercent ?? 0}%`"></div>
               </div>
             </div>
           </div>
@@ -749,7 +749,7 @@
                 <span class="text-xs sm:text-sm font-extrabold">Dormitor</span>
                 <span class="px-1.5 py-0.5 rounded bg-ok-fill text-onbright text-[8px] sm:text-[9px] font-extrabold uppercase">SENZOR REAL</span>
               </div>
-              <div class="text-[11px] font-bold text-ok tabular-nums" x-text="`${Number(sensors.temperature).toFixed(1)}°C • ${Number(sensors.humidity).toFixed(0)}% • Aer ${airPurityPercent}%`"></div>
+              <div class="text-[11px] font-bold text-ok tabular-nums" x-text="`${sensorNumber('temperature')}°C • ${sensorNumber('humidity', 0)}% • Aer ${airPurityPercent == null ? '--' : `${airPurityPercent}%`}`"></div>
             </button>
 
             <button
@@ -846,10 +846,10 @@
             <div class="bg-soft border border-line rounded-xl p-2.5 flex items-center justify-between">
               <span class="text-xs font-bold text-sub">Calitate Aer</span>
               <div class="flex items-center gap-2">
-                <span class="text-sm font-extrabold text-main tabular-nums" x-text="`${selectedRoomData.airPurityPct}% (${selectedRoomData.gas} ppm)`"></span>
+                <span class="text-sm font-extrabold text-main tabular-nums" x-text="selectedRoomData.airPurityPct == null ? '--' : `${selectedRoomData.airPurityPct}% (${selectedRoomData.gas} ppm)`"></span>
                 <span
                   class="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase"
-                  :class="selectedRoomData.airBadge === 'CURAT' ? 'bg-ok/20 text-ok' : 'bg-warn-fill text-onbright'"
+                  :class="selectedRoomData.airPurityPct == null ? 'bg-chip text-muted' : (selectedRoomData.airBadge === 'CURAT' ? 'bg-ok/20 text-ok' : 'bg-warn-fill text-onbright')"
                   x-text="selectedRoomData.airBadge"
                 ></span>
               </div>
@@ -860,8 +860,8 @@
             <span class="text-sub font-semibold">Senzor Mișcare PIR:</span>
             <span
               class="font-extrabold uppercase"
-              :class="selectedRoomData.motion ? 'text-warn' : 'text-ok'"
-              x-text="selectedRoomData.motion ? 'MIȘCARE DETECTATĂ' : 'LINIȘTE'"
+              :class="selectedRoomData.motion == null ? 'text-muted' : (selectedRoomData.motion ? 'text-warn' : 'text-ok')"
+              x-text="selectedRoomData.motion == null ? '--' : (selectedRoomData.motion ? 'MIȘCARE DETECTATĂ' : 'LINIȘTE')"
             ></span>
           </div>
         </div>
@@ -962,7 +962,8 @@
           <div class="mt-2 flex flex-col gap-3">
         <form @submit.prevent="saveSettings()" class="bg-soft border border-line rounded-xl p-3">
           <h2 class="text-sm font-bold text-main">Temporizări: hol, încuietoare și ventilator</h2>
-          <button type="button" @click="toggleDemoMode()" :disabled="demoBusy || settingsBusy"
+          <p x-show="!adminUnlocked" class="text-xs text-warn mt-1">Scanează cartela RFID Admin pentru a modifica setările.</p>
+          <button type="button" @click="toggleDemoMode()" :disabled="!adminUnlocked || demoBusy || settingsBusy"
             :aria-pressed="demoMode"
             :class="demoMode ? 'bg-warn-fill text-onbright border-warn' : 'bg-chip text-main border-line2'"
             class="touch-target rounded-lg border px-4 py-2 mt-2 text-xs font-bold disabled:opacity-40"
@@ -977,7 +978,7 @@
                 <span class="flex items-center gap-1 shrink-0">
                   <input type="number" :min="field.min ?? 1" :max="field.max" step="1" required
                     :aria-label="field.label" x-model.number="settingsForm[field.key]"
-                    @input="settingsDirty = true" :disabled="settingsBusy || (demoMode && !field.editableInDemo) || demoBusy"
+                    @input="settingsDirty = true" :disabled="!adminUnlocked || settingsBusy || (demoMode && !field.editableInDemo) || demoBusy"
                     class="touch-target w-20 rounded-lg bg-chip border border-line2 px-2 py-2 text-main" />
                   <span>s</span>
                 </span>
@@ -989,7 +990,7 @@
           <p class="text-xs mt-1" :class="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'text-ok' : 'text-warn'"
             x-text="doorTimeoutApplied === effectiveSettings.door_unlock_seconds ? 'Timp de deblocare confirmat: ' + doorTimeoutApplied + ' s' : 'Timp salvat; se așteaptă confirmarea încuietorii. Verifică legătura și versiunea programului Arduino.'"></p>
           <div class="flex gap-2 mt-3">
-            <button type="submit" :disabled="settingsBusy || demoBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs font-bold bg-accent text-main disabled:opacity-40">Salvează</button>
+            <button type="submit" :disabled="!adminUnlocked || settingsBusy || demoBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs font-bold bg-accent text-main disabled:opacity-40">Salvează</button>
             <button type="button" @click="settingsForm = { ...automationSettings }; settingsDirty = false" :disabled="settingsBusy || !settingsDirty" class="touch-target rounded-lg px-4 py-2 text-xs bg-chip text-main disabled:opacity-40">Renunță</button>
           </div>
         </form>
@@ -1350,9 +1351,9 @@
                 <div
                   class="text-xs sm:text-sm font-extrabold truncate"
                   :class="adminUnlocked ? 'text-ok' : 'text-warn'"
-                  x-text="adminUnlocked ? 'Admin Activ (Cartelă Validată)' : 'Scanează cartela RFID pe senzor pentru acces Admin'"
+                  x-text="adminUnlocked ? 'Admin activ (cartelă validată)' : 'Scanează cartela RFID Admin'"
                 ></div>
-                <div class="text-[10px] text-sub truncate" x-text="adminUnlocked ? 'Toate regulile, pragurile și setările de ceas sunt editabile.' : 'Deblocarea este permisă exclusiv prin cititorul RFID RC522 Arduino.'"></div>
+                <div x-show="adminUnlocked" class="text-[10px] text-sub truncate">Poți edita regulile, pragurile și setările de ceas.</div>
               </div>
             </div>
             <button

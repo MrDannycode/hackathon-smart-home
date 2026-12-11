@@ -20,6 +20,7 @@ import platform
 import random
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -179,6 +180,7 @@ class HardwareManager:
         self._gas_max_volts = max(self._gas_baseline_volts + 0.2, _env_float("GAS_MAX_VOLTS", 3.3))
         self._gas_do_active_low = _env_bool("GAS_DO_ACTIVE_LOW", True)
         self._authorized_uids = _parse_authorized_uids(os.getenv("RFID_AUTHORIZED_UIDS", ""))
+        self._admin_uids = _parse_authorized_uids(os.getenv("RFID_ADMIN_UIDS", ""))
         self._rfid_cooldown_sec = max(0.2, _env_float("RFID_COOLDOWN_SEC", 2.5))
         self._rfid_auto_relock_sec = max(0.0, _env_float("RFID_AUTO_RELOCK_SEC", 0.0))
 
@@ -215,6 +217,7 @@ class HardwareManager:
         self._rfid_reader: Any = None
         self._last_rfid_time = -self._rfid_cooldown_sec
         self._last_rfid_uid = ""
+        self._rfid_access_events: deque[str] = deque(maxlen=32)
         self._stop_event = threading.Event()
         self._rfid_thread: threading.Thread | None = None
         self._relock_timer: threading.Timer | None = None
@@ -318,13 +321,22 @@ class HardwareManager:
             )
         return False
 
-    def _apply_arduino_access(self, payload: dict[str, Any]) -> bool:
+    def _apply_arduino_access(self, payload: dict[str, Any], *, card_scan: bool = False) -> bool:
         """Apply an RFID event or already-verified telemetry access state."""
         auth = str(payload.get("auth", "")).strip().upper()
         if auth not in {"LOCKED", "UNLOCKED", "INTRUDER_ALERT"}:
             return False
         uid = str(payload.get("rfid_uid", payload.get("rfid", "NONE"))).strip().upper()
         with self._lock:
+            if card_scan and uid != "NONE":
+                access = payload.get("access")
+                if access == "ADMIN_GRANTED":
+                    self._rfid_access_events.append("admin")
+                    return True
+                if access == "GRANTED":
+                    self._rfid_access_events.append("door")
+                elif access == "DENIED":
+                    self._rfid_access_events.append("denied")
             locked = auth != "UNLOCKED"
             changed = self._devices["door_lock"] != locked
             self._devices["door_lock"] = locked
@@ -358,7 +370,7 @@ class HardwareManager:
             and payload["rfid_uid"].strip()
             and not any(key in payload for key in ("temp", "hum", "gas", "pir", "sig"))
         ):
-            return self._apply_arduino_access(payload)
+            return self._apply_arduino_access(payload, card_scan=True)
 
         try:
             temp_f = float(payload["temp"])
@@ -735,11 +747,15 @@ class HardwareManager:
             logger.debug("RFID RC522 poll error: %s", exc)
             return None
 
-        uid_hex = "".join(f"{int(b) & 0xFF:02X}" for b in uid_bytes)
-        uid_int = 0
-        for b in uid_bytes:
-            uid_int = (uid_int << 8) | (int(b) & 0xFF)
-        uid_dec = str(uid_int)
+        raw_uid = bytes(int(b) & 0xFF for b in uid_bytes)
+        # MFRC522_Anticoll includes a checksum byte after the four UID bytes.
+        uid = raw_uid[:4] if len(raw_uid) == 5 else raw_uid
+        uid_hex = uid.hex().upper()
+        # Keep accepting legacy GPIO configurations that include the checksum.
+        uid_aliases = {
+            uid_hex, str(int.from_bytes(uid, "big")),
+            raw_uid.hex().upper(), str(int.from_bytes(raw_uid, "big")),
+        }
 
         now = time.monotonic()
         with self._lock:
@@ -749,9 +765,12 @@ class HardwareManager:
             self._last_rfid_uid = uid_hex
             self._last_rfid_time = now
 
-            if self._authorized_uids and (
-                uid_hex not in self._authorized_uids and uid_dec not in self._authorized_uids
-            ):
+            if uid_aliases & self._admin_uids:
+                self._rfid_access_events.append("admin")
+                return uid_hex
+
+            if not uid_aliases & self._authorized_uids:
+                self._rfid_access_events.append("denied")
                 logger.warning("Unauthorized RFID card rejected (UID=%s)", uid_hex)
                 return uid_hex
 
@@ -777,6 +796,7 @@ class HardwareManager:
                     uid_hex,
                     new_lock_state,
                 )
+            self._rfid_access_events.append("door")
             return uid_hex
 
     def _rfid_poll_loop(self) -> None:
@@ -784,6 +804,13 @@ class HardwareManager:
         while not self._stop_event.is_set():
             self._poll_rfid_once()
             self._stop_event.wait(_RFID_POLL_INTERVAL_SEC)
+
+    def consume_rfid_access_events(self) -> list[str]:
+        """Drain card roles reported by the reader, without exposing card UIDs."""
+        with self._lock:
+            events = list(self._rfid_access_events)
+            self._rfid_access_events.clear()
+            return events
 
     def _step_simulation(self) -> None:
         """Advance simulated environmental physics based on elapsed time."""

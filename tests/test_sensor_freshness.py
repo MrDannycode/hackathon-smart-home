@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 import hardware.sensors as sensors_module
 from backend.config import Settings
 from backend.main import create_app
+from backend.rules import RulesEngine
+from backend.ws_manager import WebSocketManager
 from hardware.sensors import HardwareManager
 
 
@@ -131,6 +133,48 @@ def test_rest_and_websocket_deliver_real_state_and_age(physical, monkeypatch, tm
         assert state["sensors"]["temperature"] == 24.5
         clock[0] += 3
         assert all(v is None for v in client.get("/api/status").json()["sensors"].values())
+
+
+@pytest.mark.parametrize("automation_failure", [False, True])
+def test_periodic_state_tracks_arduino_without_device_requests(physical, monkeypatch, tmp_path, automation_failure):
+    hw, clock = physical
+    snapshots = queue.Queue()
+
+    async def record_broadcast(self, message):
+        if message["type"] == "state_update":
+            snapshots.put(message["data"])
+
+    def fail_evaluate(self, **kwargs):
+        raise RuntimeError("automation failure")
+
+    def next_state(temperature):
+        for _ in range(10):
+            state = snapshots.get(timeout=2)
+            if state["sensors"]["temperature"] == temperature:
+                return state
+        pytest.fail(f"No periodic update for temperature {temperature}")
+
+    monkeypatch.setattr("backend.main.HardwareManager", lambda **kwargs: hw)
+    monkeypatch.setattr(WebSocketManager, "broadcast", record_broadcast)
+    if automation_failure:
+        monkeypatch.setattr(RulesEngine, "evaluate", fail_evaluate)
+    settings = Settings(data_dir=tmp_path, db_path=tmp_path / "test.db",
+                        snapshot_dir=tmp_path / "snapshots", poll_interval_sec=0.02)
+    hw._process_arduino_line(packet(pir=0))
+    with TestClient(create_app(settings=settings, prefer_synthetic_camera=True)):
+        assert next_state(24.5)["sensors"]["humidity"] == 51.0
+        hw._process_arduino_line(packet(temp=25.0, hum=52.0, pir=0))
+        assert next_state(25.0)["sensors"]["humidity"] == 52.0
+
+        clock[0] += 5.0
+        disconnected = next_state(None)
+        assert not disconnected["sensor_connection"]["connected"]
+        assert all(value is None for value in disconnected["sensors"].values())
+
+        hw._process_arduino_line(packet(temp=26.0, hum=53.0, pir=0))
+        recovered = next_state(26.0)
+        assert recovered["sensor_connection"]["connected"]
+        assert recovered["sensors"]["humidity"] == 53.0
 
 
 def test_simulation_never_populates_physical_sensor_view():

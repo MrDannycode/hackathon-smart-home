@@ -88,9 +88,7 @@ function smartHomeApp() {
 
     // Admin access exclusively via physical RFID keycard event
     adminUnlocked: false,
-    lastProcessedRfidEventId: null,
     rfidState: "waiting", // "waiting" | "authorized" | "unauthorized"
-    rfidStatusText: "Așteptare cartelă RFID",
 
     // Modals & drawers
     lightsModalOpen: false,
@@ -562,7 +560,8 @@ function smartHomeApp() {
         const door = this.sensorValue("door_open");
         return door == null ? "Ușă: --" : door ? "Ușă deschisă" : "Ușă închisă";
       }
-      return this.sensorValue("motion_detected") ? "PIR: mișcare" : "PIR: liniște";
+      const motion = this.sensorValue("motion_detected");
+      return motion == null ? "PIR: --" : motion ? "PIR: mișcare" : "PIR: liniște";
     },
 
     get safetyLevel() {
@@ -716,21 +715,23 @@ function smartHomeApp() {
     },
 
     get isGasCritical() {
-      return Number(this.sensors.gas_level) > Number(this.gasAutoStartThreshold || 400);
+      return Number(this.sensorValue("gas_level")) > Number(this.gasAutoStartThreshold || 400);
     },
 
     get isAirQualityWarning() {
-      return Number(this.sensors.gas_level) > this.airQualityThreshold;
+      return Number(this.sensorValue("gas_level")) > this.airQualityThreshold;
     },
 
     get airPurityPercent() {
-      const gas = Math.max(0, Number(this.sensors.gas_level));
+      const gas = this.sensorValue("gas_level");
+      if (gas == null) return null;
       // Scale 0..600 ppm -> 100%..0% air purity
       return Math.max(0, Math.min(100, Math.round(100 - (gas / 600) * 100)));
     },
 
     get airPurityBadgeText() {
-      const gas = Number(this.sensors.gas_level);
+      const gas = this.sensorValue("gas_level");
+      if (gas == null) return "--";
       if (gas > Number(this.gasAutoStartThreshold || 400)) return "PERICOL GAZ";
       if (gas > this.airQualityThreshold) return "POLUAT";
       if (gas > Number(this.gasAutoStopThreshold || 200)) return "MODERAT";
@@ -989,12 +990,12 @@ function smartHomeApp() {
       if (room.isReal) {
         return {
           ...room,
-          temp: Number(this.sensors.temperature).toFixed(1),
-          humidity: Number(this.sensors.humidity).toFixed(1),
-          gas: Math.round(Number(this.sensors.gas_level)),
+          temp: this.sensorNumber("temperature"),
+          humidity: this.sensorNumber("humidity"),
+          gas: this.sensorNumber("gas_level", 0),
           airPurityPct: this.airPurityPercent,
           airBadge: this.airPurityBadgeText,
-          motion: Boolean(this.sensors.motion_detected),
+          motion: this.sensorValue("motion_detected"),
         };
       }
       const airPct = Math.max(0, Math.min(100, Math.round(100 - (room.gas / 600) * 100)));
@@ -1252,7 +1253,6 @@ function smartHomeApp() {
     lockAdmin() {
       this.adminUnlocked = false;
       this.rfidState = "waiting";
-      this.rfidStatusText = "Așteptare cartelă RFID";
       this.showToast("Acces Admin blocat");
     },
 
@@ -1370,7 +1370,7 @@ function smartHomeApp() {
     },
 
     async toggleDemoMode() {
-      if (this.demoBusy || this.settingsBusy) return;
+      if (!this.adminUnlocked || this.demoBusy || this.settingsBusy) return;
       this.demoBusy = true;
       try {
         const result = await this.apiFetch("/api/demo", {
@@ -1387,7 +1387,7 @@ function smartHomeApp() {
     },
 
     async saveSettings() {
-      if (this.settingsBusy) return;
+      if (!this.adminUnlocked || this.settingsBusy) return;
       this.settingsBusy = true;
       try {
         const saved = await this.apiFetch("/api/settings", {
@@ -1429,7 +1429,7 @@ function smartHomeApp() {
             const exists = this.backendEvents.some((e) => e.id === msg.data.id);
             if (!exists) {
               this.backendEvents = [msg.data, ...this.backendEvents].slice(0, 50);
-              this.detectRfidFromBackendEvents([msg.data]);
+              this.applyRfidEvent(msg.data.event_type);
             }
             if (msg.data.severity === "critical") {
               this.showToast(msg.data.message);
@@ -1442,6 +1442,7 @@ function smartHomeApp() {
         this.wsConnected = false;
         if (ev.code === 4401) {
           this.authenticated = false;
+          this.adminUnlocked = false;
           return;
         }
         if (this.authenticated) {
@@ -1521,6 +1522,7 @@ function smartHomeApp() {
     async logout() {
       await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
       this.authenticated = false;
+      this.adminUnlocked = false;
       this.disconnectWebSocket();
     },
 
@@ -1593,7 +1595,6 @@ function smartHomeApp() {
         this.sleepAutoWakeReason = "";
         if (this.rfidState === "unauthorized") {
           this.rfidState = "waiting";
-          this.rfidStatusText = "Așteptare cartelă RFID";
         }
         this.showToast("Alertă oprită");
       }
@@ -1618,25 +1619,13 @@ function smartHomeApp() {
       }
     },
 
-    // --- RFID: starea cititorului reiese din evenimentele backend ---
-    detectRfidFromBackendEvents(evList) {
-      if (!Array.isArray(evList) || evList.length === 0) return;
-      const latestRfid = evList.find(
-        (e) =>
-          String(e.event_type || "").toLowerCase().includes("rfid") ||
-          String(e.message || "").toLowerCase().includes("rfid")
-      );
-      if (!latestRfid || latestRfid.acknowledged) return;
-      if (latestRfid.id !== undefined && latestRfid.id === this.lastProcessedRfidEventId) return;
-      this.lastProcessedRfidEventId = latestRfid.id ?? null;
-      const msg = String(latestRfid.message || "").toLowerCase();
-      if (msg.includes("unauthor") || msg.includes("neautoriz") || msg.includes("necunoscut") || msg.includes("intruder")) {
+    applyRfidEvent(eventType) {
+      if (eventType === "rfid_access_denied") {
         this.rfidState = "unauthorized";
-        this.rfidStatusText = "Card Necunoscut";
-      } else if (msg.includes("author") || msg.includes("autoriz") || msg.includes("cheie")) {
+      } else if (eventType === "rfid_admin_granted") {
         this.rfidState = "authorized";
-        this.rfidStatusText = "Cheie / Card Autorizat";
         this.adminUnlocked = true;
+        this.showToast("Acces Admin deblocat");
       }
     },
 

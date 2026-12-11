@@ -55,6 +55,41 @@ def test_device_validation_rejects_raw_gpio(tmp_path: Path) -> None:
         assert ok.json()["devices"]["living_light"] is True
 
 
+def test_rfid_card_roles_reach_websocket(tmp_path: Path) -> None:
+    app = create_app(
+        settings=_make_test_settings(tmp_path),
+        simulation_mode=True,
+        prefer_synthetic_camera=True,
+    )
+    with TestClient(app) as client, client.websocket_connect("/ws") as ws:
+        assert ws.receive_json()["type"] == "state_update"
+        hardware = app.state.hardware
+        assert hardware._process_arduino_line(
+            '{"rfid_uid":"D32CB70C","access":"ADMIN_GRANTED","auth":"LOCKED"}'
+        )
+        assert hardware.get_devices()["door_lock"] is True
+        assert hardware._process_arduino_line(
+            '{"rfid_uid":"23FF7CFA","access":"GRANTED","auth":"UNLOCKED"}'
+        )
+        assert hardware.get_devices()["door_lock"] is False
+        assert hardware._process_arduino_line(
+            '{"rfid_uid":"DEADBEEF","access":"DENIED","auth":"UNLOCKED"}'
+        )
+        assert hardware.get_devices()["door_lock"] is False
+
+        event_types = []
+        for _ in range(8):
+            message = ws.receive_json()
+            if message["type"] == "security_event":
+                event = message["data"]
+                assert "D32CB70C" not in event["message"]
+                assert "23FF7CFA" not in event["message"]
+                event_types.append(event["event_type"])
+                if len(event_types) == 3:
+                    break
+        assert event_types == ["rfid_admin_granted", "rfid_door_granted", "rfid_access_denied"]
+
+
 def test_remote_pin_auth_bypass_rate_limit_and_ws(tmp_path: Path) -> None:
     app = create_app(
         settings=_make_test_settings(tmp_path, enable_remote_pin=True),

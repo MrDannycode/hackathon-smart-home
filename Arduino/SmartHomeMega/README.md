@@ -23,7 +23,13 @@ RC522 folosește alimentare și semnale de 3,3 V; adaptează nivelurile semnalel
 Mega către RC522 conform modulului folosit. D53 este menținut ca ieșire pentru
 funcționarea SPI în mod master.
 
-UID-urile autorizate rămân `D32CB70C` și `23FF7CFA`.
+Cardul `D32CB70C` (`ADMIN_UID`) deblochează editarea regulilor și setărilor în aplicație.
+Cardul `23FF7CFA` (`DOOR_UID`) comandă releul încuietorii. Pentru alte cartele,
+setează UID-urile distincte în sketch înainte de upload. După upload, folosește
+backendul actualizat și reîncarcă pagina înainte de a scana cardul Admin.
+
+Pentru un RC522 conectat direct la Raspberry Pi, configurează UID-urile prin
+`RFID_ADMIN_UIDS` pentru editare și `RFID_AUTHORIZED_UIDS` pentru ușă.
 Releul păstrează polaritatea din programul original: HIGH deblochează,
 LOW încuie. Cardul autorizat deblochează; după îndepărtarea lui, reîncuierea
 are loc implicit după 10 secunde. Durata poate fi reglată din interfață, între

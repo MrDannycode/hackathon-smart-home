@@ -100,8 +100,10 @@ class RulesEngine:
         self._gas_ventilation_active = False
         self._gas_below_since: float | None = None
         self._temperature_fan_requested = False
-        token = os.getenv("TELEGRAM_BOT_TOKEN", "9252283784:AAFrnzQyKX6AU2B55ETtLs_2STIpIh29_m4").strip()
-        chat_id = os.getenv("TELEGRAM_CHAT_ID", "7761843557").strip()
+        self._inactivity_sim_until = 0.0
+        self._last_activity_at = time.monotonic()
+        token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+        chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
         self._telegram = _TelegramNotifier(token, chat_id) if token and chat_id else None
 
     def manual_hallway_control(self, state: bool) -> None:

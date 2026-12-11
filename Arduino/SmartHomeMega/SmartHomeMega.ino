@@ -28,8 +28,8 @@ unsigned long relockIntervalMs = 10000;
 const unsigned long TELEMETRY_INTERVAL_MS = 500;
 const unsigned long DHT_INTERVAL_MS = 2000;
 
-const String AUTH_UID_1 = "D32CB70C";
-const String AUTH_UID_2 = "23FF7CFA";
+const String ADMIN_UID = "D32CB70C";
+const String DOOR_UID = "23FF7CFA";
 
 DHT dht(DHTPIN, DHTTYPE);
 MFRC522 mfrc522(SS_PIN, RST_PIN);
@@ -39,7 +39,7 @@ String presentUid = "";
 
 bool doorUnlocked = false;
 bool fanRelayOn = false;
-bool authorizedCardPresent = false;
+bool doorCardPresent = false;
 bool relockPending = false;
 bool livingLightOn = false;
 bool hallwayLightOn = false;
@@ -78,10 +78,6 @@ char commandBuffer[32];
 byte commandLength = 0;
 bool commandOverflow = false;
 
-bool isAuthorizedUid(const String& uid) {
-  return uid == AUTH_UID_1 || uid == AUTH_UID_2;
-}
-
 const char* getAuthStatus() {
   return doorUnlocked ? "UNLOCKED" : "LOCKED";
 }
@@ -110,11 +106,11 @@ String getUidHex() {
   return uid;
 }
 
-void sendRfidEvent(const String& uid, bool authorized) {
+void sendRfidEvent(const String& uid, const char* access) {
   Serial.print(F("{\"rfid_uid\":\""));
   Serial.print(uid);
   Serial.print(F("\",\"access\":\""));
-  Serial.print(authorized ? "GRANTED" : "DENIED");
+  Serial.print(access);
   Serial.print(F("\",\"auth\":\""));
   Serial.print(getAuthStatus());
   Serial.println(F("\"}"));
@@ -166,18 +162,19 @@ void handleRfid() {
       presentUid = uid;
       lastRfid = uid;
 
-      bool authorized = isAuthorizedUid(uid);
-      authorizedCardPresent = authorized;
+      bool admin = uid == ADMIN_UID;
+      doorCardPresent = !admin && uid == DOOR_UID;
 
-      if (authorized) {
+      if (doorCardPresent) {
         setDoorUnlocked(true);
         relockPending = false;
       } else {
-        // Un card neautorizat nu prelungeste deblocarea.
+        // Cronometrul începe când cardul pentru ușă nu mai este prezent.
         startRelockTimer(now);
       }
 
-      sendRfidEvent(uid, authorized);
+      const char* access = doorCardPresent ? "GRANTED" : "DENIED";
+      sendRfidEvent(uid, admin ? "ADMIN_GRANTED" : access);
     }
     return;
   }
@@ -186,14 +183,14 @@ void handleRfid() {
   if (presentUid.length() > 0 &&
       now - lastCardSeen >= CARD_ABSENCE_MS) {
     presentUid = "";
-    authorizedCardPresent = false;
+    doorCardPresent = false;
     startRelockTimer(now);
   }
 }
 
 void handleRelockTimer() {
   if (relockPending &&
-      !authorizedCardPresent &&
+      !doorCardPresent &&
       millis() - relockStarted >= relockIntervalMs) {
     setDoorUnlocked(false);
     relockPending = false;
@@ -254,7 +251,7 @@ void processCommand(const char* command) {
     setDoorUnlocked(true);
     relockPending = false;
 
-    if (!authorizedCardPresent) {
+    if (!doorCardPresent) {
       startRelockTimer(millis());
     }
   } else if (strcmp(command, "RELAY_ON") == 0) {

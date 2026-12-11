@@ -37,6 +37,7 @@ from backend.models import (
     DeviceId,
     DeviceStates,
     DeviceToggleRequest,
+    EventSeverity,
     LoginRequest,
     ModeUpdateRequest,
     RuleUpdateRequest,
@@ -54,6 +55,12 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+RFID_EVENTS: dict[str, tuple[str, EventSeverity, str]] = {
+    "admin": ("rfid_admin_granted", "info", "Acces Admin autorizat prin RFID"),
+    "door": ("rfid_door_granted", "info", "Acces la ușă autorizat prin RFID"),
+    "denied": ("rfid_access_denied", "warning", "Cartelă RFID neautorizată"),
+}
 
 
 def build_snapshot(app: FastAPI) -> SystemSnapshot:
@@ -143,6 +150,9 @@ async def sensor_automation_loop(app: FastAPI) -> None:
                 motion_inputs_available=motion_inputs_available,
                 camera_meta=camera.get_activity(),
             )
+            for access in hardware.consume_rfid_access_events():
+                event_type, severity, message = RFID_EVENTS[access]
+                new_events.append(db.add_event(event_type, severity, message, mode))
 
             alarm_active = db.get_alarm_active()
             for ev in new_events:
@@ -153,12 +163,15 @@ async def sensor_automation_loop(app: FastAPI) -> None:
                         "alarm_active": alarm_active,
                     }
                 )
-
-            await broadcast_state(app)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.exception("Error in sensor_automation_loop: %s", exc)
+
+        try:
+            await broadcast_state(app)
+        except Exception as exc:
+            logger.exception("Error broadcasting periodic system state: %s", exc)
 
         await asyncio.sleep(settings.poll_interval_sec)
 

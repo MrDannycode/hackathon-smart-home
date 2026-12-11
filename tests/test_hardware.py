@@ -386,7 +386,8 @@ def test_rpi_dht11_rejects_out_of_range_and_pir_warmup(monkeypatch: pytest.Monke
 
 def test_rpi_rfid_rc522_authorization_cooldown_and_relock(monkeypatch: pytest.MonkeyPatch) -> None:
     created = _install_fake_pi_modules(monkeypatch, include_smbus=True)
-    monkeypatch.setenv("RFID_AUTHORIZED_UIDS", "A1B2C3D4")
+    monkeypatch.setenv("RFID_AUTHORIZED_UIDS", "A1B2C3D4,01020304")
+    monkeypatch.setenv("RFID_ADMIN_UIDS", "01020304")
     monkeypatch.setenv("RFID_COOLDOWN_SEC", "0.25")
     monkeypatch.setenv("RFID_AUTO_RELOCK_SEC", "0.15")
 
@@ -405,6 +406,11 @@ def test_rpi_rfid_rc522_authorization_cooldown_and_relock(monkeypatch: pytest.Mo
         assert hw._poll_rfid_once() == "DEADBEEF"
         assert hw.get_devices()["door_lock"] is True
 
+        time.sleep(0.3)
+        rfid.next_uid = [0x01, 0x02, 0x03, 0x04, 0x04]
+        assert hw._poll_rfid_once() == "01020304"
+        assert hw.get_devices()["door_lock"] is True
+
         # Wait past cooldown, then tap authorized card -> unlocks and auto-relocks
         time.sleep(0.3)
         rfid.next_uid = [0xA1, 0xB2, 0xC3, 0xD4]
@@ -417,6 +423,8 @@ def test_rpi_rfid_rc522_authorization_cooldown_and_relock(monkeypatch: pytest.Mo
         # Wait for auto-relock timer
         time.sleep(0.25)
         assert hw.get_devices()["door_lock"] is True
+        assert hw.consume_rfid_access_events() == ["denied", "admin", "door"]
+        assert hw.consume_rfid_access_events() == []
     finally:
         hw.close()
         assert hw._rfid_thread is None
