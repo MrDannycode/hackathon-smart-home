@@ -79,6 +79,21 @@ function smartHomeApp() {
     sleepEnteredAt: 0,
     sleepAutoWakeReason: "",
 
+    // Blocare cu cartela: pe kiosk, ecranul de somn se deschide doar cu un card
+    // RFID autorizat (sau cu PIN-ul de rezervă, prin apăsare lungă 3 s).
+    kioskCardLock: false,
+    kioskAutoSleepSeconds: 0,
+    kioskLockInitialized: false,
+    lastInteractionAt: Date.now(),
+    sleepHint: "",
+    sleepHintTimer: null,
+    sleepHoldTimer: null,
+    sleepPinOpen: false,
+    sleepPinInput: "",
+    sleepPinError: "",
+    sleepPinBusy: false,
+    alarmLamp: false,
+
     // Clock & time source (System vs Admin Custom)
     clockText: "--:--",
     nowMs: Date.now(),
@@ -119,6 +134,7 @@ function smartHomeApp() {
     videoStreamKey: Date.now(),
     sensorTimer: null,
     clockTimer: null,
+    idleTimer: null,
 
     // Backend-synced state (SystemSnapshot)
     mode: "home",
@@ -258,12 +274,18 @@ function smartHomeApp() {
       this.updateClock();
       this.clockTimer = setInterval(() => this.updateClock(), 1000);
       this.sensorTimer = setInterval(() => { this.sensorNow = performance.now(); }, 100);
+      const markInteraction = () => { this.lastInteractionAt = Date.now(); };
+      ["pointerdown", "keydown", "touchstart"].forEach((name) =>
+        window.addEventListener(name, markInteraction, { passive: true, capture: true })
+      );
+      this.idleTimer = setInterval(() => this.checkKioskIdle(), 5000);
       await this.checkAuthAndConnect();
     },
 
     destroy() {
       clearInterval(this.sensorTimer);
       clearInterval(this.clockTimer);
+      clearInterval(this.idleTimer);
       this.disconnectWebSocket();
     },
 
@@ -656,6 +678,10 @@ function smartHomeApp() {
 
     enterSleepMode() {
       this.sleepMode = true;
+      this.sleepHint = "";
+      this.closeSleepPin();
+      // Cu blocarea pe card, Admin se reblochează la fiecare intrare în somn.
+      if (this.sleepRequiresCard) this.adminUnlocked = false;
       this.sleepEnteredAt = Date.now();
       this.lightsModalOpen = false;
       this.fanModalOpen = false;
@@ -663,7 +689,95 @@ function smartHomeApp() {
       this.settingsDrawerOpen = false;
     },
 
+    // --- Blocare cu cartela RFID ---
+    get sleepRequiresCard() {
+      return this.kioskCardLock && this.isLocalClient;
+    },
+
+    onSleepTap() {
+      if (!this.sleepRequiresCard) {
+        this.wakeFromSleep();
+        return;
+      }
+      if (!this.sleepPinOpen) this.flashSleepHint("Apropiați cardul de cititor pentru deblocare");
+    },
+
+    flashSleepHint(text) {
+      this.sleepHint = text;
+      clearTimeout(this.sleepHintTimer);
+      this.sleepHintTimer = setTimeout(() => { this.sleepHint = ""; }, 4000);
+    },
+
+    startSleepHold() {
+      if (!this.sleepRequiresCard || this.sleepPinOpen) return;
+      clearTimeout(this.sleepHoldTimer);
+      this.sleepHoldTimer = setTimeout(() => {
+        this.sleepPinOpen = true;
+        this.sleepPinInput = "";
+        this.sleepPinError = "";
+      }, 3000);
+    },
+
+    cancelSleepHold() {
+      clearTimeout(this.sleepHoldTimer);
+      this.sleepHoldTimer = null;
+    },
+
+    closeSleepPin() {
+      this.sleepPinOpen = false;
+      this.sleepPinInput = "";
+      this.sleepPinError = "";
+    },
+
+    appendSleepPinDigit(digit) {
+      if (this.sleepPinInput.length >= 4 || this.sleepPinBusy) return;
+      this.sleepPinInput += String(digit);
+      this.sleepPinError = "";
+      if (this.sleepPinInput.length === 4) this.submitSleepPin();
+    },
+
+    async submitSleepPin() {
+      if (this.sleepPinInput.length !== 4 || this.sleepPinBusy) return;
+      this.sleepPinBusy = true;
+      try {
+        await this.apiFetch("/api/kiosk/unlock", {
+          method: "POST",
+          body: JSON.stringify({ pin: this.sleepPinInput }),
+        });
+        this.closeSleepPin();
+        this.wakeFromSleep();
+        this.showToast("Ecran deblocat cu PIN");
+      } catch (err) {
+        this.sleepPinError = err.message === "Invalid PIN" ? "PIN incorect" : err.message;
+        this.sleepPinInput = "";
+      } finally {
+        this.sleepPinBusy = false;
+      }
+    },
+
+    handleRfidScan(data) {
+      if (!data) return;
+      if (data.granted) {
+        if (this.sleepMode) {
+          this.closeSleepPin();
+          this.wakeFromSleep();
+          this.showToast("Deblocat cu cardul");
+        }
+        this.lastInteractionAt = Date.now();
+      } else if (this.sleepMode) {
+        this.flashSleepHint("Card neautorizat - acces refuzat");
+      }
+    },
+
+    checkKioskIdle() {
+      if (!this.sleepRequiresCard || this.sleepMode || !this.kioskAutoSleepSeconds) return;
+      if (Date.now() - this.lastInteractionAt >= this.kioskAutoSleepSeconds * 1000) {
+        this.enterSleepMode();
+      }
+    },
+
     wakeFromSleep(reason = "") {
+      this.lastInteractionAt = Date.now();
       this.sleepMode = false;
       this.activeTab = "dashboard";
       if (reason) {
@@ -1367,6 +1481,14 @@ function smartHomeApp() {
       this.doorTimeoutApplied = snap.door_unlock_seconds_applied ?? null;
       this.demoMode = Boolean(snap.demo_mode);
       this.effectiveSettings = snap.effective_automation_settings || snap.automation_settings || {};
+      this.kioskCardLock = Boolean(snap.kiosk_card_lock);
+      this.kioskAutoSleepSeconds = Number(snap.kiosk_auto_sleep_seconds) || 0;
+      this.alarmLamp = Boolean(snap.alarm_lamp);
+      // La pornirea kiosk-ului (ex. după restart), ecranul pornește blocat.
+      if (!this.kioskLockInitialized) {
+        this.kioskLockInitialized = true;
+        if (this.sleepRequiresCard) this.enterSleepMode();
+      }
     },
 
     async toggleDemoMode() {
@@ -1424,6 +1546,8 @@ function smartHomeApp() {
           const msg = JSON.parse(event.data);
           if (msg.type === "state_update" && msg.data) {
             this.applySnapshot(msg.data);
+          } else if (msg.type === "rfid_scan") {
+            this.handleRfidScan(msg.data);
           } else if (msg.type === "security_event" && msg.data) {
             this.alarmActive = Boolean(msg.alarm_active);
             const exists = this.backendEvents.some((e) => e.id === msg.data.id);

@@ -140,6 +140,13 @@ class HardwareManager:
         self._pending_pir_motion_at: float | None = None
         self._door_timeout_applied: int | None = None
         self._door_timeout_last_sent: tuple[int, float] | None = None
+        # Alarm lamp (blinking relay on the Mega). Desired state comes from the
+        # backend; the Arduino confirms it in telemetry so a board reset is healed.
+        self._alarm_lamp_desired = False
+        self._alarm_lamp_reported: bool | None = None
+        self._alarm_lamp_last_sent: tuple[bool, float] | None = None
+        # Card scans waiting for the backend loop (kiosk unlock + event log).
+        self._card_scans: deque[dict[str, Any]] = deque(maxlen=20)
         self._arduino_port_override = os.getenv("ARDUINO_SERIAL_PORT", "").strip()
         if simulation_mode is None:
             self._is_pi = detect_raspberry_pi() or bool(self._arduino_port_override)
@@ -345,6 +352,9 @@ class HardwareManager:
                     log = logger.warning if auth == "INTRUDER_ALERT" or payload.get("access") == "DENIED" else logger.info
                     log("Arduino RFID scan UID=%s auth=%s", uid, auth)
                 self._last_rfid_uid = uid
+                if "rfid_uid" in payload:
+                    # Only real scan events, never the repeated telemetry field.
+                    self._record_card_scan(uid, str(payload.get("access", "")).upper() == "GRANTED")
             if changed:
                 logger.info("Arduino door lock state: %s", auth)
         return True
@@ -440,6 +450,9 @@ class HardwareManager:
 
             self._apply_arduino_access(payload)
 
+            if isinstance(payload.get("alarm_lamp"), bool):
+                self._alarm_lamp_reported = payload["alarm_lamp"]
+
             reported_timeout = payload.get("door_unlock_seconds")
             if type(reported_timeout) is int and 1 <= reported_timeout <= 120:
                 self._door_timeout_applied = reported_timeout
@@ -470,6 +483,8 @@ class HardwareManager:
                 self._pending_pir_motion_at = None
                 self._door_timeout_applied = None
                 self._door_timeout_last_sent = None
+                self._alarm_lamp_reported = None
+                self._alarm_lamp_last_sent = None
                 try:
                     conn.close()
                 except Exception:
@@ -502,6 +517,8 @@ class HardwareManager:
                             self._last_telemetry_at = None
                             self._door_timeout_applied = None
                             self._door_timeout_last_sent = None
+                            self._alarm_lamp_reported = None
+                            self._alarm_lamp_last_sent = None
                         last_valid_at = time.monotonic()
                         awaiting_telemetry = True
                         logger.info("Arduino serial port reopened on %s; waiting for valid telemetry", port)
@@ -772,7 +789,10 @@ class HardwareManager:
             if not uid_aliases & self._authorized_uids:
                 self._rfid_access_events.append("denied")
                 logger.warning("Unauthorized RFID card rejected (UID=%s)", uid_hex)
+                self._record_card_scan(uid_hex, False)
                 return uid_hex
+
+            self._record_card_scan(uid_hex, True)
 
             if self._rfid_auto_relock_sec > 0.0:
                 self.set_device("door_lock", False)
@@ -996,6 +1016,51 @@ class HardwareManager:
             self._send_arduino_command(f"DOOR_TIMEOUT={seconds}")
             self._door_timeout_last_sent = (seconds, now)
 
+    def _record_card_scan(self, uid: str, granted: bool) -> None:
+        with self._lock:
+            self._card_scans.append({"uid": uid, "granted": bool(granted), "at": time.monotonic()})
+
+    def consume_card_scans(self) -> list[dict[str, Any]]:
+        """Return and clear RFID scans seen since the last call (oldest first)."""
+        with self._lock:
+            scans = list(self._card_scans)
+            self._card_scans.clear()
+            return scans
+
+    @property
+    def alarm_lamp_active(self) -> bool:
+        with self._lock:
+            return self._alarm_lamp_desired
+
+    def set_alarm_lamp(self, active: bool) -> None:
+        """Blink the alarm lamp while an alarm is active; idempotent, safe at 1 Hz.
+
+        The command is resent until Arduino telemetry confirms it, so a board
+        reset or reconnect during an alarm restarts the blinking.
+        """
+        active = bool(active)
+        with self._lock:
+            if active != self._alarm_lamp_desired:
+                logger.info("Alarm lamp %s", "blinking" if active else "off")
+            self._alarm_lamp_desired = active
+            believed = self._alarm_lamp_reported
+            if believed is None:
+                # No confirmation yet (just connected, or old firmware): assume
+                # the last command took effect; a fresh board starts with it off.
+                last = self._alarm_lamp_last_sent
+                believed = last[0] if last is not None else False
+                if believed == active:
+                    return
+            if self._serial_conn is None or believed == active:
+                return
+            now = time.monotonic()
+            if self._alarm_lamp_last_sent is not None:
+                last_value, last_at = self._alarm_lamp_last_sent
+                if last_value == active and now - last_at < 1.0:
+                    return
+            self._send_arduino_command("ALARM_LAMP_ON" if active else "ALARM_LAMP_OFF")
+            self._alarm_lamp_last_sent = (active, now)
+
     def get_devices(self) -> dict[str, bool]:
         """Return a copy of all logical actuator states."""
         with self._lock:
@@ -1042,6 +1107,10 @@ class HardwareManager:
                 self._sim_temp = float(value) if value is not None else 31.5
             elif event == "gas_spike":
                 self._sim_gas = float(value) if value is not None else 420.0
+            elif event == "card":
+                # value False simulates an unknown card; anything else a valid one.
+                granted = value is None or bool(value)
+                self._record_card_scan("SIMULATED" if granted else "UNKNOWN", granted)
             elif event == "reset":
                 self._sim_temp = 23.4
                 self._sim_humidity = 48.0

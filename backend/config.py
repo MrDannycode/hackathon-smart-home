@@ -31,6 +31,14 @@ class Settings:
     session_secret: str = field(
         default_factory=lambda: os.getenv("SESSION_SECRET") or secrets.token_hex(32)
     )
+    # Kiosk sleep screen: wake only with an authorized RFID card (PIN as fallback).
+    kiosk_card_lock: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("KIOSK_CARD_LOCK"), True)
+    )
+    # Card-locked kiosk goes back to sleep after this many idle seconds (0 = never).
+    kiosk_auto_sleep_seconds: int = field(
+        default_factory=lambda: max(0, int(os.getenv("KIOSK_AUTO_SLEEP_SECONDS", "120")))
+    )
     session_ttl_seconds: int = 12 * 3600
     login_max_attempts_per_min: int = 5
 

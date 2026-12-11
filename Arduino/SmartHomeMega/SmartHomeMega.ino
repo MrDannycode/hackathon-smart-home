@@ -9,6 +9,8 @@
 #define PIR_PIN 3
 #define RELAY_PIN 4
 #define FAN_RELAY_PIN 7
+// Releul lampii rotunde de alerta (partea stanga a suportului).
+#define ALARM_LAMP_PIN 6
 #define GAS_PIN A0
 
 // Enable only after wiring a physical reed switch. RFID is not a door contact.
@@ -21,6 +23,12 @@
 
 const byte RELAY_UNLOCKED = HIGH;
 const byte RELAY_LOCKED = LOW;
+// Multe module releu sunt active pe LOW: schimba in LOW daca lampa
+// sta aprinsa cand ar trebui sa fie stinsa.
+const byte ALARM_LAMP_ON_LEVEL = HIGH;
+const byte ALARM_LAMP_OFF_LEVEL = (ALARM_LAMP_ON_LEVEL == HIGH) ? LOW : HIGH;
+// Clipire lenta, prietenoasa cu releul: 700 ms aprins, 700 ms stins.
+const unsigned long ALARM_LAMP_HALF_PERIOD_MS = 700;
 
 const unsigned long RFID_INTERVAL_MS = 100;
 const unsigned long CARD_ABSENCE_MS = 500;
@@ -39,7 +47,13 @@ String presentUid = "";
 
 bool doorUnlocked = false;
 bool fanRelayOn = false;
+<<<<<<< HEAD
 bool doorCardPresent = false;
+=======
+bool alarmLampActive = false;
+unsigned long alarmLampStarted = 0;
+bool authorizedCardPresent = false;
+>>>>>>> c99c9c46f13ccedb256d4b02ac0c62bda52abe0c
 bool relockPending = false;
 bool livingLightOn = false;
 bool hallwayLightOn = false;
@@ -234,6 +248,23 @@ bool handleRoomLightCommand(const char* command) {
   return false;
 }
 
+void setAlarmLamp(bool active) {
+  if (alarmLampActive != active) {
+    alarmLampActive = active;
+    alarmLampStarted = millis();
+  }
+}
+
+void updateAlarmLamp() {
+  // Fara delay(): faza clipirii este calculata din millis().
+  bool on = false;
+  if (alarmLampActive) {
+    unsigned long phase = (millis() - alarmLampStarted) % (2UL * ALARM_LAMP_HALF_PERIOD_MS);
+    on = phase < ALARM_LAMP_HALF_PERIOD_MS;
+  }
+  digitalWrite(ALARM_LAMP_PIN, on ? ALARM_LAMP_ON_LEVEL : ALARM_LAMP_OFF_LEVEL);
+}
+
 void setFanRelay(bool enabled) {
   fanRelayOn = enabled;
   digitalWrite(FAN_RELAY_PIN, enabled ? HIGH : LOW);
@@ -254,6 +285,10 @@ void processCommand(const char* command) {
     if (!doorCardPresent) {
       startRelockTimer(millis());
     }
+  } else if (strcmp(command, "ALARM_LAMP_ON") == 0) {
+    setAlarmLamp(true);
+  } else if (strcmp(command, "ALARM_LAMP_OFF") == 0) {
+    setAlarmLamp(false);
   } else if (strcmp(command, "RELAY_ON") == 0) {
     setFanRelay(true);
   } else if (strcmp(command, "RELAY_OFF") == 0) {
@@ -385,6 +420,8 @@ void sendTelemetry() {
     Serial.print(F("\":"));
     Serial.print(roomLights[i].enabled ? F("true") : F("false"));
   }
+  Serial.print(F(",\"alarm_lamp\":"));
+  Serial.print(alarmLampActive ? F("true") : F("false"));
   Serial.print(F(",\"door_unlock_seconds\":"));
   Serial.print(relockIntervalMs / 1000UL);
 #if DOOR_CONTACT_PIN >= 0
@@ -402,6 +439,10 @@ void setup() {
   // Active-HIGH LED representing the ventilation relay; OFF after reset.
   digitalWrite(FAN_RELAY_PIN, LOW);
   pinMode(FAN_RELAY_PIN, OUTPUT);
+
+  // Lampa de alerta este stinsa dupa pornire sau reset.
+  digitalWrite(ALARM_LAMP_PIN, ALARM_LAMP_OFF_LEVEL);
+  pinMode(ALARM_LAMP_PIN, OUTPUT);
 
   // The shared L/D13 indicator represents the two logical lights during tests.
   digitalWrite(LED_BUILTIN, LOW);
@@ -431,6 +472,7 @@ void setup() {
 void loop() {
   handleSerialCommands();
   updateLightIndicator();
+  updateAlarmLamp();
   handleRfid();
   handleRelockTimer();
   updateClimate();

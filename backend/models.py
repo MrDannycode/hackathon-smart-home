@@ -12,7 +12,7 @@ DeviceId = Literal[
     "front_light", "garden_light", "fan_relay", "door_lock",
 ]
 EventSeverity = Literal["info", "warning", "critical"]
-SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "fall", "inactivity", "reset"]
+SimulationEventType = Literal["motion", "door", "temp_spike", "gas_spike", "fall", "inactivity", "card", "reset"]
 
 
 class SensorReadings(BaseModel):
@@ -111,6 +111,11 @@ class SystemSnapshot(BaseModel):
     door_unlock_seconds_applied: int | None = None
     demo_mode: bool = False
     effective_automation_settings: AutomationSettings = Field(default_factory=AutomationSettings)
+    # Kiosk sleep screen opens only with an authorized RFID card (or the PIN fallback).
+    kiosk_card_lock: bool = False
+    kiosk_auto_sleep_seconds: int = 0
+    # True while the physical alarm lamp is commanded to blink.
+    alarm_lamp: bool = False
 
 
 class LoginRequest(BaseModel):
